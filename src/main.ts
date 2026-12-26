@@ -84,27 +84,20 @@ class RgbPocketApp {
   private settings: Settings;
   private audio: RetroAudio;
   private view: ViewMode = 'menu';
+  private settingsOpen = false;
   private activeGame: GameController | null = null;
   private lastGameId: GameId = 'stroop';
   private lastResult: GameResult | null = null;
   private rgbButtonsEnabled = true;
 
   private screenEl!: HTMLElement;
+  private settingsOverlayEl!: HTMLElement;
   private btnRowEl!: HTMLElement;
   private keyHintEl!: HTMLElement;
   private brandTitleEl!: HTMLElement;
   private brandSubEl!: HTMLElement;
+  private settingsBtn!: HTMLButtonElement;
   private menuBtn!: HTMLButtonElement;
-  private sfxBtn!: HTMLButtonElement;
-  private bgmBtn!: HTMLButtonElement;
-  private langBtn!: HTMLButtonElement;
-  private cbBtn!: HTMLButtonElement;
-  private muteBtn!: HTMLButtonElement;
-  private volDownBtn!: HTMLButtonElement;
-  private volUpBtn!: HTMLButtonElement;
-  private volValEl!: HTMLElement;
-  private volSegs: HTMLElement[] = [];
-  private volBarEl!: HTMLElement;
   private colorBtns: Record<ColorId, HTMLButtonElement> = {} as Record<
     ColorId,
     HTMLButtonElement
@@ -140,24 +133,8 @@ class RgbPocketApp {
             <span class="brand-sub" data-role="brand-sub">三原色像素合輯</span>
           </div>
           <div class="hh-toggles">
-            <button type="button" class="mini-btn" data-role="sfx-btn" title="SFX">SFX</button>
-            <button type="button" class="mini-btn" data-role="bgm-btn" title="BGM">BGM</button>
-            <button type="button" class="mini-btn" data-role="lang-btn" title="Language">繁/EN</button>
-            <button type="button" class="mini-btn" data-role="cb-btn" title="Colorblind Symbols">▲●■</button>
+            <button type="button" class="mini-btn mini-settings" data-role="settings-btn">⚙ 設定</button>
             <button type="button" class="mini-btn mini-menu" data-role="menu-btn">選單</button>
-          </div>
-          <div class="vol-bar" data-role="vol-bar">
-            <button type="button" class="mini-btn vol-btn vol-mute" data-role="mute-btn" aria-label="Mute">🔊</button>
-            <button type="button" class="mini-btn vol-btn" data-role="vol-down-btn" aria-label="Volume down">−</button>
-            <div class="vol-meter" data-role="vol-meter" aria-hidden="true">
-              <span class="vol-seg"></span>
-              <span class="vol-seg"></span>
-              <span class="vol-seg"></span>
-              <span class="vol-seg"></span>
-              <span class="vol-seg"></span>
-            </div>
-            <span class="vol-val" data-role="vol-val">80%</span>
-            <button type="button" class="mini-btn vol-btn" data-role="vol-up-btn" aria-label="Volume up">+</button>
           </div>
         </header>
 
@@ -168,6 +145,7 @@ class RgbPocketApp {
             <span class="dot-b"></span>
           </div>
           <div class="lcd-screen" data-role="screen"></div>
+          <div class="settings-overlay" data-role="settings-overlay" hidden></div>
           <div class="scanlines" aria-hidden="true"></div>
         </div>
 
@@ -203,85 +181,207 @@ class RgbPocketApp {
     `;
 
     this.screenEl = this.mountEl.querySelector('[data-role="screen"]')!;
+    this.settingsOverlayEl = this.mountEl.querySelector('[data-role="settings-overlay"]')!;
     this.btnRowEl = this.mountEl.querySelector('[data-role="rgb-row"]')!;
     this.keyHintEl = this.mountEl.querySelector('[data-role="key-hint"]')!;
     this.brandTitleEl = this.mountEl.querySelector('[data-role="brand-title"]')!;
     this.brandSubEl = this.mountEl.querySelector('[data-role="brand-sub"]')!;
-    this.sfxBtn = this.mountEl.querySelector('[data-role="sfx-btn"]')!;
-    this.bgmBtn = this.mountEl.querySelector('[data-role="bgm-btn"]')!;
-    this.langBtn = this.mountEl.querySelector('[data-role="lang-btn"]')!;
-    this.cbBtn = this.mountEl.querySelector('[data-role="cb-btn"]')!;
+    this.settingsBtn = this.mountEl.querySelector('[data-role="settings-btn"]')!;
     this.menuBtn = this.mountEl.querySelector('[data-role="menu-btn"]')!;
-    this.volBarEl = this.mountEl.querySelector('[data-role="vol-bar"]')!;
-    this.muteBtn = this.mountEl.querySelector('[data-role="mute-btn"]')!;
-    this.volDownBtn = this.mountEl.querySelector('[data-role="vol-down-btn"]')!;
-    this.volUpBtn = this.mountEl.querySelector('[data-role="vol-up-btn"]')!;
-    this.volValEl = this.mountEl.querySelector('[data-role="vol-val"]')!;
-    this.volSegs = Array.from(this.mountEl.querySelectorAll('.vol-seg'));
 
     for (const c of COLORS) {
       this.colorBtns[c] = this.mountEl.querySelector(`[data-color="${c}"]`)!;
       this.colorBtns[c].addEventListener('pointerdown', (e) => {
         e.preventDefault();
         this.audio.unlock();
+        if (this.settingsOpen) return;
         this.triggerColorInput(c);
       });
     }
 
-    this.sfxBtn.addEventListener('click', () => {
+    this.settingsBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.toggleSettings();
+    });
+
+    this.menuBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.closeSettings();
+      this.showMenu();
+    });
+  }
+
+  private openSettings(): void {
+    if (this.settingsOpen) return;
+    this.settingsOpen = true;
+    this.settingsOverlayEl.hidden = false;
+    this.settingsBtn.classList.add('is-on');
+    this.settingsBtn.setAttribute('aria-expanded', 'true');
+    this.activeGame?.setPaused?.(true);
+    this.renderSettingsMenu();
+  }
+
+  private closeSettings(): void {
+    if (!this.settingsOpen) return;
+    this.settingsOpen = false;
+    this.settingsOverlayEl.hidden = true;
+    this.settingsOverlayEl.innerHTML = '';
+    this.settingsBtn.classList.remove('is-on');
+    this.settingsBtn.setAttribute('aria-expanded', 'false');
+    this.activeGame?.setPaused?.(false);
+  }
+
+  private toggleSettings(): void {
+    if (this.settingsOpen) {
+      this.closeSettings();
+    } else {
+      this.openSettings();
+    }
+  }
+
+  private renderSettingsMenu(): void {
+    if (!this.settingsOpen) return;
+    const { lang, sfx, bgm, colorblind, volume, muted } = this.settings;
+    const effectiveMuted = muted || volume === 0;
+    const litCount = muted ? 0 : Math.ceil(volume / 20);
+    const fsSupported = Boolean(document.fullscreenEnabled);
+    const isFs = Boolean(document.fullscreenElement);
+
+    const meterSegs = [0, 1, 2, 3, 4]
+      .map((i) => {
+        const classes = ['vol-seg'];
+        if (i < litCount) classes.push('is-lit');
+        if (i === 3) classes.push('seg-mid');
+        if (i === 4) classes.push('seg-hi');
+        return `<span class="${classes.join(' ')}"></span>`;
+      })
+      .join('');
+
+    this.settingsOverlayEl.innerHTML = `
+      <div class="settings-panel" role="dialog" aria-modal="true" aria-label="${t(lang, 'settings')}">
+        <div class="settings-header">
+          <span class="settings-title">⚙ ${t(lang, 'settings')}</span>
+          <button type="button" class="mini-btn settings-close-x" data-role="st-close-x" aria-label="${t(lang, 'close')}">✕</button>
+        </div>
+
+        <div class="settings-list">
+          <div class="setting-row">
+            <span class="setting-lbl">${t(lang, 'volume')}</span>
+            <div class="setting-vol-ctl ${effectiveMuted ? 'is-muted' : ''}">
+              <button type="button" class="st-btn st-mute ${effectiveMuted ? 'is-muted' : 'is-active'}" data-role="st-mute" title="${t(lang, muted ? 'unmute' : 'mute')}">${effectiveMuted ? '🔇' : '🔊'}</button>
+              <button type="button" class="st-btn st-step" data-role="st-vol-down" ${volume <= 0 ? 'disabled' : ''} title="${t(lang, 'volDown')}">−</button>
+              <div class="vol-meter" aria-hidden="true">${meterSegs}</div>
+              <span class="vol-val">${muted ? 'OFF' : `${volume}%`}</span>
+              <button type="button" class="st-btn st-step" data-role="st-vol-up" ${volume >= 100 ? 'disabled' : ''} title="${t(lang, 'volUp')}">+</button>
+            </div>
+          </div>
+
+          <div class="setting-row setting-row-pair">
+            <div class="setting-pair-item">
+              <span class="setting-lbl">${t(lang, 'sfxLabel')}</span>
+              <button type="button" class="st-btn st-toggle ${sfx ? 'is-active' : ''}" data-role="st-sfx">${t(lang, sfx ? 'on' : 'off')}</button>
+            </div>
+            <div class="setting-pair-item">
+              <span class="setting-lbl">${t(lang, 'bgmLabel')}</span>
+              <button type="button" class="st-btn st-toggle ${bgm ? 'is-active' : ''}" data-role="st-bgm">${t(lang, bgm ? 'on' : 'off')}</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <span class="setting-lbl">${t(lang, 'language')}</span>
+            <div class="st-seg">
+              <button type="button" class="st-btn st-seg-btn ${lang === 'zh' ? 'is-active-blue' : ''}" data-role="st-lang-zh">繁體中文</button>
+              <button type="button" class="st-btn st-seg-btn ${lang === 'en' ? 'is-active-blue' : ''}" data-role="st-lang-en">English</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <span class="setting-lbl">${t(lang, 'colorblindLabel')}</span>
+            <button type="button" class="st-btn st-toggle ${colorblind ? 'is-active' : ''}" data-role="st-cb">${t(lang, colorblind ? 'on' : 'off')}</button>
+          </div>
+
+          <div class="setting-row">
+            <span class="setting-lbl">${t(lang, 'fullscreen')}</span>
+            <button type="button" class="st-btn st-fs ${isFs ? 'is-active-blue' : ''}" data-role="st-fs" ${fsSupported ? '' : 'disabled'}>
+              ${!fsSupported ? t(lang, 'fullscreenUnavailable') : isFs ? t(lang, 'fullscreenExit') : t(lang, 'fullscreenEnter')}
+            </button>
+          </div>
+        </div>
+
+        <div class="settings-footer">
+          <div class="settings-hint">${t(lang, 'settingsHint')}</div>
+          <button type="button" class="action-btn action-primary st-done-btn" data-role="st-done">${t(lang, 'close')}</button>
+        </div>
+      </div>
+    `;
+
+    this.settingsOverlayEl.querySelector('[data-role="st-close-x"]')?.addEventListener('click', () => {
+      this.audio.playUiClick();
+      this.closeSettings();
+    });
+    this.settingsOverlayEl.querySelector('[data-role="st-done"]')?.addEventListener('click', () => {
+      this.audio.playUiClick();
+      this.closeSettings();
+    });
+    this.settingsOverlayEl.querySelector('[data-role="st-mute"]')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.toggleMute();
+    });
+    this.settingsOverlayEl.querySelector('[data-role="st-vol-down"]')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.adjustVolume(-10);
+    });
+    this.settingsOverlayEl.querySelector('[data-role="st-vol-up"]')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.adjustVolume(10);
+    });
+    this.settingsOverlayEl.querySelector('[data-role="st-sfx"]')?.addEventListener('click', () => {
       this.settings.sfx = !this.settings.sfx;
       this.audio.setSfx(this.settings.sfx);
       saveSettings(this.settings);
       if (this.settings.sfx) this.audio.playUiClick();
-      this.applyShellSettings();
+      this.renderSettingsMenu();
     });
-
-    this.bgmBtn.addEventListener('click', () => {
+    this.settingsOverlayEl.querySelector('[data-role="st-bgm"]')?.addEventListener('click', () => {
       this.audio.unlock();
       this.settings.bgm = !this.settings.bgm;
       this.audio.setBgm(this.settings.bgm);
       saveSettings(this.settings);
       this.audio.playUiClick();
-      this.applyShellSettings();
+      this.renderSettingsMenu();
     });
-
-    this.langBtn.addEventListener('click', () => {
-      this.audio.unlock();
-      this.settings.lang = this.settings.lang === 'zh' ? 'en' : 'zh';
+    this.settingsOverlayEl.querySelector('[data-role="st-lang-zh"]')?.addEventListener('click', () => {
+      if (this.settings.lang === 'zh') return;
+      this.settings.lang = 'zh';
       saveSettings(this.settings);
       this.audio.playUiClick();
       this.applyShellSettings();
       this.refreshCurrentView();
+      this.renderSettingsMenu();
     });
-
-    this.cbBtn.addEventListener('click', () => {
+    this.settingsOverlayEl.querySelector('[data-role="st-lang-en"]')?.addEventListener('click', () => {
+      if (this.settings.lang === 'en') return;
+      this.settings.lang = 'en';
+      saveSettings(this.settings);
+      this.audio.playUiClick();
+      this.applyShellSettings();
+      this.refreshCurrentView();
+      this.renderSettingsMenu();
+    });
+    this.settingsOverlayEl.querySelector('[data-role="st-cb"]')?.addEventListener('click', () => {
       this.audio.unlock();
       this.settings.colorblind = !this.settings.colorblind;
       saveSettings(this.settings);
       this.audio.playUiClick();
       this.applyShellSettings();
       this.activeGame?.onSettingsChange?.(this.settings);
+      this.renderSettingsMenu();
     });
-
-    this.menuBtn.addEventListener('click', () => {
-      this.audio.unlock();
+    this.settingsOverlayEl.querySelector('[data-role="st-fs"]')?.addEventListener('click', () => {
       this.audio.playUiClick();
-      this.showMenu();
-    });
-
-    this.muteBtn.addEventListener('click', () => {
-      this.audio.unlock();
-      this.toggleMute();
-    });
-
-    this.volDownBtn.addEventListener('click', () => {
-      this.audio.unlock();
-      this.adjustVolume(-10);
-    });
-
-    this.volUpBtn.addEventListener('click', () => {
-      this.audio.unlock();
-      this.adjustVolume(10);
+      this.toggleFullscreen();
     });
   }
 
@@ -289,10 +389,10 @@ class RgbPocketApp {
     this.settings.muted = !this.settings.muted;
     this.audio.setMuted(this.settings.muted);
     saveSettings(this.settings);
-    this.applyShellSettings();
     if (!this.settings.muted) {
       this.audio.playUiClick();
     }
+    if (this.settingsOpen) this.renderSettingsMenu();
   }
 
   private adjustVolume(delta: number): void {
@@ -304,15 +404,45 @@ class RgbPocketApp {
     this.settings.volume = next;
     this.audio.setVolume(next);
     saveSettings(this.settings);
-    this.applyShellSettings();
     if (!this.settings.muted && next > 0) {
       this.audio.playUiClick();
+    }
+    if (this.settingsOpen) this.renderSettingsMenu();
+  }
+
+  private toggleFullscreen(): void {
+    if (!document.fullscreenEnabled) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    } else {
+      void document.documentElement.requestFullscreen().catch(() => {});
     }
   }
 
   private bindGlobalEvents(): void {
+    document.addEventListener('fullscreenchange', () => {
+      document.body.classList.toggle('is-fullscreen', Boolean(document.fullscreenElement));
+      if (this.settingsOpen) this.renderSettingsMenu();
+    });
+
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.code === 'Escape') {
+        if (this.settingsOpen) {
+          e.preventDefault();
+          this.audio.playUiClick();
+          this.closeSettings();
+          return;
+        }
+        if (this.view !== 'menu') {
+          e.preventDefault();
+          this.audio.playUiClick();
+          this.showMenu();
+          return;
+        }
+      }
 
       if (e.code === 'KeyM') {
         e.preventDefault();
@@ -332,13 +462,13 @@ class RgbPocketApp {
         this.adjustVolume(10);
         return;
       }
-
-      if (e.code === 'Escape' && this.view !== 'menu') {
+      if (e.code === 'KeyF') {
         e.preventDefault();
-        this.audio.playUiClick();
-        this.showMenu();
+        this.toggleFullscreen();
         return;
       }
+
+      if (this.settingsOpen) return;
 
       if (this.view === 'result') {
         if (e.code === 'Enter' || e.code === 'Space') {
@@ -408,41 +538,15 @@ class RgbPocketApp {
   }
 
   private applyShellSettings(): void {
-    const { lang, sfx, bgm, colorblind, volume, muted } = this.settings;
+    const { lang, colorblind } = this.settings;
     document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';
 
     this.brandTitleEl.textContent = t(lang, 'appTitle');
     this.brandSubEl.textContent = t(lang, 'appSubtitle');
+    this.settingsBtn.textContent = `⚙ ${t(lang, 'settings')}`;
+    this.settingsBtn.setAttribute('aria-expanded', String(this.settingsOpen));
     this.menuBtn.textContent = t(lang, 'menu');
     this.menuBtn.disabled = this.view === 'menu';
-
-    this.sfxBtn.classList.toggle('is-on', sfx);
-    this.sfxBtn.setAttribute('aria-pressed', String(sfx));
-    this.bgmBtn.classList.toggle('is-on', bgm);
-    this.bgmBtn.setAttribute('aria-pressed', String(bgm));
-    this.cbBtn.classList.toggle('is-on', colorblind);
-    this.cbBtn.setAttribute('aria-pressed', String(colorblind));
-    this.langBtn.textContent = lang === 'zh' ? 'EN' : '繁中';
-
-    const effectiveMuted = muted || volume === 0;
-    this.muteBtn.textContent = effectiveMuted ? '🔇' : '🔊';
-    this.muteBtn.classList.toggle('is-muted', effectiveMuted);
-    this.muteBtn.classList.toggle('is-on', !effectiveMuted);
-    this.muteBtn.setAttribute('aria-pressed', String(muted));
-    this.muteBtn.title = t(lang, muted ? 'unmute' : 'mute');
-    this.volDownBtn.title = t(lang, 'volDown');
-    this.volUpBtn.title = t(lang, 'volUp');
-    this.volDownBtn.disabled = volume <= 0;
-    this.volUpBtn.disabled = volume >= 100;
-    this.volBarEl.classList.toggle('is-muted', effectiveMuted);
-    this.volValEl.textContent = muted ? 'OFF' : `${volume}%`;
-
-    const litCount = muted ? 0 : Math.ceil(volume / 20);
-    this.volSegs.forEach((seg, idx) => {
-      seg.classList.toggle('is-lit', idx < litCount);
-      seg.classList.toggle('seg-hi', idx === 4);
-      seg.classList.toggle('seg-mid', idx === 3);
-    });
 
     for (const c of COLORS) {
       const lbl = this.mountEl.querySelector(`[data-role="lbl-${c}"]`);
@@ -535,6 +639,7 @@ class RgbPocketApp {
   }
 
   private startGame(gameId: GameId): void {
+    this.closeSettings();
     this.unmountActiveGame();
     this.view = 'playing';
     this.lastGameId = gameId;

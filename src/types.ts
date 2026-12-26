@@ -70,6 +70,7 @@ export interface GameController {
   handleColorPress(color: ColorId): void;
   handleKeyDown(e: KeyboardEvent): boolean;
   onSettingsChange?(settings: Settings): void;
+  setPaused?(paused: boolean): void;
 }
 
 export interface GameContext {

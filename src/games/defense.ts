@@ -59,6 +59,7 @@ export class DefenseGame implements GameController {
 
   private destroyed = false;
   private finished = false;
+  private paused = false;
   private rafId: number | null = null;
   private lastTs = 0;
 
@@ -129,7 +130,7 @@ export class DefenseGame implements GameController {
     if (this.canvas) {
       this.boundPointerDown = (e: PointerEvent) => {
         e.preventDefault();
-        if (!this.canvas || this.destroyed || this.finished) return;
+        if (!this.canvas || this.destroyed || this.finished || this.paused) return;
         const rect = this.canvas.getBoundingClientRect();
         if (rect.width <= 0) return;
         const relX = (e.clientX - rect.left) / rect.width;
@@ -162,12 +163,16 @@ export class DefenseGame implements GameController {
     this.applyLabels(settings);
   }
 
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+
   public handleKeyDown(_e: KeyboardEvent): boolean {
     return false;
   }
 
   public handleColorPress(color: ColorId): void {
-    if (this.destroyed || this.finished) return;
+    if (this.destroyed || this.finished || this.paused) return;
     const lane = COLORS.indexOf(color);
     if (lane < 0) return;
     this.laneFlash[lane] = 0.22;
@@ -346,6 +351,11 @@ export class DefenseGame implements GameController {
 
   private loop = (ts: number): void => {
     if (this.destroyed || this.finished) return;
+    if (this.paused) {
+      this.lastTs = ts;
+      this.rafId = requestAnimationFrame(this.loop);
+      return;
+    }
     const rawDt = (ts - this.lastTs) / 1000;
     this.lastTs = ts;
     const dt = Math.min(Math.max(rawDt, 0), 0.05);

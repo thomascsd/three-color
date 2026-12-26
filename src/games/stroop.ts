@@ -38,6 +38,7 @@ export class StroopGame implements GameController {
 
   private destroyed = false;
   private finished = false;
+  private paused = false;
   private rafId: number | null = null;
   private lastTs = 0;
 
@@ -131,12 +132,16 @@ export class StroopGame implements GameController {
     this.renderQuestion(settings);
   }
 
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+
   public handleKeyDown(_e: KeyboardEvent): boolean {
     return false;
   }
 
   public handleColorPress(color: ColorId): void {
-    if (this.destroyed || this.finished || !this.currentQ) return;
+    if (this.destroyed || this.finished || this.paused || !this.currentQ) return;
 
     const expected =
       this.currentQ.rule === 'ink' ? this.currentQ.inkColor : this.currentQ.wordColor;
@@ -352,6 +357,11 @@ export class StroopGame implements GameController {
 
   private loop = (ts: number): void => {
     if (this.destroyed || this.finished) return;
+    if (this.paused) {
+      this.lastTs = ts;
+      this.rafId = requestAnimationFrame(this.loop);
+      return;
+    }
     const rawDt = ts - this.lastTs;
     this.lastTs = ts;
     const dt = Math.min(Math.max(rawDt, 0), 80);

@@ -26,6 +26,7 @@ export class MedleyGame implements GameController {
 
   private destroyed = false;
   private finished = false;
+  private paused = false;
   private swapping = false;
 
   private hearts = 3;
@@ -88,13 +89,18 @@ export class MedleyGame implements GameController {
     this.activeChild?.onSettingsChange?.(settings);
   }
 
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    this.activeChild?.setPaused?.(paused);
+  }
+
   public handleColorPress(color: ColorId): void {
-    if (this.destroyed || this.finished || this.swapping) return;
+    if (this.destroyed || this.finished || this.paused || this.swapping) return;
     this.activeChild?.handleColorPress(color);
   }
 
   public handleKeyDown(e: KeyboardEvent): boolean {
-    if (this.destroyed || this.finished || this.swapping) return false;
+    if (this.destroyed || this.finished || this.paused || this.swapping) return false;
     return this.activeChild?.handleKeyDown(e) ?? false;
   }
 

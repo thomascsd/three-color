@@ -143,11 +143,9 @@ body {
 .hh-toggles {
   display: flex;
   align-items: center;
-  gap: 6px;
-  width: 100%;
-  justify-content: center;
-  flex-wrap: wrap;
-  margin-top: 2px;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-shrink: 0;
 }
 
 .mini-btn {
@@ -155,9 +153,10 @@ body {
   border: 3px solid var(--shell-dark);
   background: #d8d2c1;
   color: #3f3b31;
-  font-family: var(--font-px);
-  font-size: 11px;
-  padding: 8px 11px;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 13px;
+  padding: 7px 12px;
   border-radius: 7px;
   cursor: pointer;
   box-shadow:
@@ -183,11 +182,16 @@ body {
   box-shadow: 0 3px 0 #161926;
 }
 
-.mini-btn.is-muted {
-  background: #6b222c;
-  color: #ffccd2;
-  border-color: #2c1015;
-  box-shadow: 0 3px 0 #2c1015;
+.mini-btn.mini-settings {
+  background: #2c3147;
+  color: #f4f6ff;
+  border-color: #161926;
+  box-shadow: 0 3px 0 #161926;
+}
+
+.mini-btn.mini-settings.is-on {
+  background: var(--gold);
+  color: #161926;
 }
 
 .mini-btn.mini-menu {
@@ -202,32 +206,182 @@ body {
   cursor: default;
 }
 
-/* Volume control strip */
-.vol-bar {
+/* ==================== SETTINGS OVERLAY ==================== */
+.settings-overlay {
+  position: absolute;
+  inset: 22px 18px 18px;
+  z-index: 30;
+  background: rgba(14, 16, 24, 0.96);
+  border: 4px solid #0e1018;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.settings-overlay[hidden] {
+  display: none;
+}
+
+.settings-panel {
   width: 100%;
-  padding: 6px 12px;
-  background: #d4cebc;
-  border: 3px solid var(--shell-dark);
-  border-radius: 9px;
-  box-shadow:
-    inset 2px 2px 0 rgba(0, 0, 0, 0.12),
-    inset -1px -1px 0 var(--shell-hi);
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #1b2033;
+  border: 4px solid #485175;
+  padding: 14px 16px;
+  box-shadow: 0 8px 0 #0b0d14;
 }
 
-.vol-btn {
-  padding: 6px 11px;
-  font-size: 13px;
-  min-width: 36px;
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 3px solid #2e3552;
+  padding-bottom: 8px;
 }
 
-.vol-mute {
+.settings-title {
   font-family: var(--font-ui);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--gold);
+  letter-spacing: 1px;
+}
+
+.settings-close-x {
+  background: #353d5c;
+  color: #f4f6ff;
+  border-color: #0e1018;
+  box-shadow: 0 2px 0 #0e1018;
+  padding: 6px 10px;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #121521;
+  border: 2px solid #2d3450;
+  padding: 9px 12px;
+  flex-wrap: wrap;
+}
+
+.setting-row-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+
+.setting-pair-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #121521;
+  border: 2px solid #2d3450;
+  padding: 9px 12px;
+}
+
+.setting-lbl {
   font-size: 15px;
-  padding: 4px 10px;
+  font-weight: 700;
+  color: var(--text-light);
+  white-space: nowrap;
+}
+
+.setting-vol-ctl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.st-btn {
+  appearance: none;
+  border: 2px solid #0e1018;
+  border-radius: 5px;
+  background: #2f3652;
+  color: var(--text-light);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 700;
+  padding: 6px 12px;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #0b0d14;
+  transition: transform 0.06s, background 0.12s;
+  line-height: 1.1;
+}
+
+.st-btn:hover:not(:disabled) {
+  background: #3d466a;
+}
+
+.st-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.st-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.st-btn.is-active {
+  background: var(--g-main);
+  color: #0e2418;
+}
+
+.st-btn.is-active-blue {
+  background: var(--b-main);
+  color: #ffffff;
+}
+
+.st-btn.is-muted {
+  background: var(--r-main);
+  color: #ffffff;
+}
+
+.st-step {
+  font-family: var(--font-px);
+  font-size: 12px;
+  padding: 6px 10px;
+  min-width: 34px;
+}
+
+.st-mute {
+  font-size: 15px;
+  padding: 5px 9px;
+}
+
+.st-toggle {
+  min-width: 58px;
+}
+
+.st-seg {
+  display: flex;
+  gap: 6px;
+}
+
+.st-seg-btn {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.st-fs {
+  min-width: 112px;
 }
 
 .vol-meter {
@@ -237,7 +391,7 @@ body {
   height: 22px;
   padding: 2px 6px;
   background: #161926;
-  border: 2px solid #2c3147;
+  border: 2px solid #3c4364;
   border-radius: 4px;
 }
 
@@ -281,14 +435,57 @@ body {
 
 .vol-val {
   font-family: var(--font-px);
-  font-size: 11px;
-  color: #2c3147;
-  min-width: 48px;
+  font-size: 10px;
+  color: var(--text-light);
+  min-width: 44px;
   text-align: center;
 }
 
-.vol-bar.is-muted .vol-val {
-  color: #a61c2b;
+.setting-vol-ctl.is-muted .vol-val {
+  color: var(--r-light);
+}
+
+.settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+  flex-wrap: wrap;
+}
+
+.settings-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.st-done-btn {
+  padding: 9px 20px;
+  font-size: 15px;
+}
+
+/* ==================== FULLSCREEN LAYOUT ==================== */
+body.is-fullscreen #app {
+  padding: 12px;
+  height: 100dvh;
+}
+
+body.is-fullscreen .handheld {
+  width: min(94vw, 780px);
+  height: min(96dvh, 960px);
+}
+
+body.is-fullscreen .screen-bezel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+body.is-fullscreen .lcd-screen {
+  flex: 1;
+  height: auto;
+  min-height: 0;
 }
 
 /* ==================== SCREEN BEZEL & LCD ==================== */
@@ -813,11 +1010,11 @@ body {
 }
 
 .defense-canvas {
-  width: 100%;
+  aspect-ratio: 288 / 300;
+  width: auto;
   height: 100%;
   max-width: 100%;
   max-height: 100%;
-  object-fit: contain;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   touch-action: none;
@@ -1378,32 +1575,30 @@ body {
   }
 
   .mini-btn {
-    font-size: 9px;
-    padding: 6px 8px;
-  }
-
-  .vol-bar {
-    gap: 5px;
-    padding: 5px 8px;
-  }
-
-  .vol-btn {
-    padding: 5px 8px;
-    min-width: 28px;
     font-size: 11px;
-  }
-
-  .vol-val {
-    font-size: 9px;
-    min-width: 38px;
+    padding: 6px 8px;
   }
 
   .screen-bezel {
     padding: 18px 12px 14px;
   }
 
-  .scanlines {
+  .scanlines,
+  .settings-overlay {
     inset: 18px 12px 14px;
+  }
+
+  .settings-panel {
+    padding: 10px 10px;
+    gap: 8px;
+  }
+
+  .setting-row-pair {
+    grid-template-columns: 1fr;
+  }
+
+  .setting-lbl {
+    font-size: 13px;
   }
 
   .lcd-screen {

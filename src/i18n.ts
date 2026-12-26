@@ -61,7 +61,21 @@ export type I18nKey =
   | 'volUp'
   | 'mute'
   | 'unmute'
-  | 'volumeHint';
+  | 'volumeHint'
+  | 'settings'
+  | 'close'
+  | 'volume'
+  | 'sfxLabel'
+  | 'bgmLabel'
+  | 'language'
+  | 'colorblindLabel'
+  | 'fullscreen'
+  | 'fullscreenEnter'
+  | 'fullscreenExit'
+  | 'fullscreenUnavailable'
+  | 'on'
+  | 'off'
+  | 'settingsHint';
 
 const ZH: Record<I18nKey, string> = {
   appTitle: 'RGB POCKET',
@@ -119,12 +133,26 @@ const ZH: Record<I18nKey, string> = {
   keys_memory_hint: '使用 3×3 燈陣 · QWE / ASD / ZXC',
   press_enter_retry: 'Enter 再戰 · Esc 回選單',
   mode_select: '選擇卡帶',
-  footer_tip: '點擊色鍵或鍵盤 · M 靜音 · -/+ 音量',
+  footer_tip: '點 ⚙ 設定音量／語言／全螢幕',
   volDown: '降低音量 (-)',
   volUp: '提高音量 (+)',
   mute: '靜音 (M)',
   unmute: '取消靜音 (M)',
   volumeHint: 'M 靜音 · -/+ 音量',
+  settings: '設定',
+  close: '完成',
+  volume: '主音量',
+  sfxLabel: '音效 SFX',
+  bgmLabel: '音樂 BGM',
+  language: '語言',
+  colorblindLabel: '色覺輔助 ▲●■',
+  fullscreen: '全螢幕',
+  fullscreenEnter: '開啟全螢幕',
+  fullscreenExit: '退出全螢幕',
+  fullscreenUnavailable: '不支援',
+  on: '開',
+  off: '關',
+  settingsHint: 'M 靜音 · -/+ 音量 · F 全螢幕 · Esc 關閉',
 };
 
 const EN: Record<I18nKey, string> = {
@@ -183,12 +211,26 @@ const EN: Record<I18nKey, string> = {
   keys_memory_hint: 'USE 3x3 GRID · QWE / ASD / ZXC',
   press_enter_retry: 'Enter Retry · Esc Menu',
   mode_select: 'SELECT CARTRIDGE',
-  footer_tip: 'Tap or keys · M Mute · -/+ Vol',
+  footer_tip: 'Tap ⚙ for Volume / Lang / Fullscreen',
   volDown: 'Volume Down (-)',
   volUp: 'Volume Up (+)',
   mute: 'Mute (M)',
   unmute: 'Unmute (M)',
   volumeHint: 'M Mute · -/+ Vol',
+  settings: 'SETTINGS',
+  close: 'DONE',
+  volume: 'VOLUME',
+  sfxLabel: 'SFX',
+  bgmLabel: 'BGM',
+  language: 'LANGUAGE',
+  colorblindLabel: 'SYMBOLS ▲●■',
+  fullscreen: 'FULLSCREEN',
+  fullscreenEnter: 'ENTER',
+  fullscreenExit: 'EXIT',
+  fullscreenUnavailable: 'N/A',
+  on: 'ON',
+  off: 'OFF',
+  settingsHint: 'M Mute · -/+ Vol · F Fullscreen · Esc Close',
 };
 
 const DICTS: Record<Lang, Record<I18nKey, string>> = { zh: ZH, en: EN };

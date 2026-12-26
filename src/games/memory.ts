@@ -53,6 +53,7 @@ export class MemoryGame implements GameController {
 
   private destroyed = false;
   private finished = false;
+  private paused = false;
   private phase: Phase = 'watch';
 
   private score = 0;
@@ -138,6 +139,10 @@ export class MemoryGame implements GameController {
 
   public onSettingsChange(settings: Settings): void {
     this.applyLabels(settings);
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
   }
 
   public handleColorPress(_color: ColorId): void {
@@ -256,7 +261,7 @@ export class MemoryGame implements GameController {
   }
 
   private pressCell(index: number): void {
-    if (this.destroyed || this.finished || this.phase !== 'repeat') return;
+    if (this.destroyed || this.finished || this.paused || this.phase !== 'repeat') return;
 
     const expected = this.sequence[this.inputIndex];
     if (index === expected) {
@@ -408,6 +413,11 @@ export class MemoryGame implements GameController {
 
   private timerLoop = (ts: number): void => {
     if (this.destroyed || this.finished || this.phase !== 'repeat') return;
+    if (this.paused) {
+      this.lastTs = ts;
+      this.rafId = requestAnimationFrame(this.timerLoop);
+      return;
+    }
     const dt = Math.min(Math.max(ts - this.lastTs, 0), 80);
     this.lastTs = ts;
 
