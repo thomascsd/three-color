@@ -141,6 +141,7 @@ export class MedleyGame implements GameController {
       this.activeChild.unmount();
       this.activeChild = null;
     }
+    this.ctx.audio.setDuck('game', 1);
   }
 
   private pickNextGame(): SingleGameId {
@@ -181,7 +182,8 @@ export class MedleyGame implements GameController {
     this.activeGameId = nextId;
     const target = this.targetFor(nextId, this.speedLevel);
 
-    this.ctx.audio.setTempo(1 + Math.min(0.35, (this.speedLevel - 1) * 0.06));
+    this.ctx.audio.setDuck('game', 1);
+    this.ctx.audio.stopBgm();
     this.ctx.audio.playCartridgeSwap();
 
     // Update shell button hint immediately for incoming game
@@ -240,6 +242,7 @@ export class MedleyGame implements GameController {
     this.activeChild = child;
     this.buttonMode = child.buttonMode;
     this.ctx.onButtonModeChange?.(this.buttonMode);
+    this.ctx.audio.startBgm(gameId, 1 + Math.min(0.35, (this.speedLevel - 1) * 0.06));
     child.mount(this.stageEl);
   }
 

@@ -69,6 +69,7 @@ export type I18nKey =
   | 'volume'
   | 'sfxLabel'
   | 'bgmLabel'
+  | 'drumsLabel'
   | 'language'
   | 'colorblindLabel'
   | 'fullscreen'
@@ -166,6 +167,7 @@ const ZH: Record<I18nKey, string> = {
   volume: '主音量',
   sfxLabel: '音效 SFX',
   bgmLabel: '音樂 BGM',
+  drumsLabel: '鼓點 DRUMS',
   language: '語言',
   colorblindLabel: '色覺輔助 ▲●■',
   fullscreen: '全螢幕',
@@ -264,6 +266,7 @@ const EN: Record<I18nKey, string> = {
   volume: 'VOLUME',
   sfxLabel: 'SFX',
   bgmLabel: 'BGM',
+  drumsLabel: 'DRUMS',
   language: 'LANGUAGE',
   colorblindLabel: 'SYMBOLS ▲●■',
   fullscreen: 'FULLSCREEN',

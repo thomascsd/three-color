@@ -32,6 +32,7 @@ export type RecordId =
   | 'medley';
 
 export type ButtonMode = 'rgb' | 'dpad' | 'none';
+export type BgmTrackId = 'menu' | 'stroop' | 'defense' | 'memory' | 'fusion';
 
 export type Rank = 'S' | 'A' | 'B' | 'C' | '-';
 export type Lang = 'zh' | 'en';
@@ -40,6 +41,7 @@ export interface Settings {
   lang: Lang;
   sfx: boolean;
   bgm: boolean;
+  drums: boolean;
   colorblind: boolean;
   volume: number;
   muted: boolean;

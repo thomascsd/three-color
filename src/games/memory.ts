@@ -133,6 +133,7 @@ export class MemoryGame implements GameController {
     this.destroyed = true;
     this.clearTimers();
     this.stopTimerLoop();
+    this.ctx.audio.setDuck('game', 1);
     this.root = null;
     this.cells = [];
   }
@@ -216,6 +217,7 @@ export class MemoryGame implements GameController {
     this.phase = 'watch';
     this.inputIndex = 0;
     this.stopTimerLoop();
+    this.ctx.audio.setDuck('game', 0.25);
     this.renderPips();
     this.applyLabels(this.ctx.getSettings());
     this.setGridLocked(true);
@@ -246,6 +248,7 @@ export class MemoryGame implements GameController {
   private beginRepeatPhase(): void {
     this.phase = 'repeat';
     this.inputIndex = 0;
+    this.ctx.audio.setDuck('game', 1);
     this.setGridLocked(false);
     this.renderPips();
     this.applyLabels(this.ctx.getSettings());
@@ -286,6 +289,7 @@ export class MemoryGame implements GameController {
   private handleRoundClear(): void {
     this.phase = 'feedback';
     this.stopTimerLoop();
+    this.ctx.audio.setDuck('game', 1);
     this.setGridLocked(true);
 
     const timeRatio = Math.max(0, Math.min(1, this.roundRemainingMs / this.roundDurationMs));
@@ -318,6 +322,7 @@ export class MemoryGame implements GameController {
   private handleFailure(wrongIdx: number, expectedIdx: number, isTimeout: boolean): void {
     this.phase = 'feedback';
     this.stopTimerLoop();
+    this.ctx.audio.setDuck('game', 1);
     this.setGridLocked(true);
     this.currentCombo = 0;
     this.ctx.audio.playWrong();

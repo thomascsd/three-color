@@ -286,6 +286,27 @@ body {
   border: none;
 }
 
+.setting-row-trio {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+
+.setting-row-trio .setting-pair-item {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 6px;
+}
+
+.setting-row-trio .setting-lbl {
+  font-size: 13px;
+}
+
 .setting-pair-item {
   display: flex;
   align-items: center;
@@ -1735,7 +1756,17 @@ body.is-fullscreen .lcd-screen {
   font-family: var(--font-px);
   font-size: 11px;
   color: #6b6554;
-  letter-spacing: 1.2px;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 68%;
+  transition: color 0.16s;
+}
+
+.hh-badge.is-playing {
+  color: #2c3147;
+  text-shadow: 0 1px 0 var(--shell-hi);
 }
 
 /* ==================== RESPONSIVE (< 560px) ==================== */
@@ -1777,8 +1808,15 @@ body.is-fullscreen .lcd-screen {
     gap: 8px;
   }
 
-  .setting-row-pair {
+  .setting-row-pair,
+  .setting-row-trio {
     grid-template-columns: 1fr;
+  }
+
+  .setting-row-trio .setting-pair-item {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 8px 12px;
   }
 
   .setting-lbl {

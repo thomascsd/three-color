@@ -125,6 +125,7 @@ class RgbPocketApp {
   private brandSubEl!: HTMLElement;
   private settingsBtn!: HTMLButtonElement;
   private menuBtn!: HTMLButtonElement;
+  private footerBadgeEl!: HTMLElement;
   private colorBtns: Record<ColorId, HTMLButtonElement> = {} as Record<
     ColorId,
     HTMLButtonElement
@@ -139,9 +140,11 @@ class RgbPocketApp {
       this.settings.bgm,
       this.settings.volume,
       this.settings.muted,
+      this.settings.drums,
     );
 
     this.buildShell();
+    this.audio.setTrackChangeListener(() => this.updateFooterBadge());
     this.bindGlobalEvents();
     this.applyShellSettings();
     this.showMenu();
@@ -199,7 +202,7 @@ class RgbPocketApp {
             <div class="speaker">
               <span></span><span></span><span></span><span></span><span></span><span></span>
             </div>
-            <div class="hh-badge">R·G·B 8-BIT</div>
+            <div class="hh-badge" data-role="footer-badge">R·G·B 8-BIT</div>
             <div class="speaker">
               <span></span><span></span><span></span><span></span><span></span><span></span>
             </div>
@@ -216,6 +219,7 @@ class RgbPocketApp {
     this.brandSubEl = this.mountEl.querySelector('[data-role="brand-sub"]')!;
     this.settingsBtn = this.mountEl.querySelector('[data-role="settings-btn"]')!;
     this.menuBtn = this.mountEl.querySelector('[data-role="menu-btn"]')!;
+    this.footerBadgeEl = this.mountEl.querySelector('[data-role="footer-badge"]')!;
 
     COLORS.forEach((c, idx) => {
       const slot = idx as 0 | 1 | 2;
@@ -265,6 +269,7 @@ class RgbPocketApp {
     this.settingsOverlayEl.hidden = false;
     this.settingsBtn.classList.add('is-on');
     this.settingsBtn.setAttribute('aria-expanded', 'true');
+    this.audio.setDuck('settings', 0.3);
     this.activeGame?.setPaused?.(true);
     this.renderSettingsMenu();
   }
@@ -276,6 +281,7 @@ class RgbPocketApp {
     this.settingsOverlayEl.innerHTML = '';
     this.settingsBtn.classList.remove('is-on');
     this.settingsBtn.setAttribute('aria-expanded', 'false');
+    this.audio.setDuck('settings', 1);
     this.activeGame?.setPaused?.(false);
   }
 
@@ -289,7 +295,7 @@ class RgbPocketApp {
 
   private renderSettingsMenu(): void {
     if (!this.settingsOpen) return;
-    const { lang, sfx, bgm, colorblind, volume, muted } = this.settings;
+    const { lang, sfx, bgm, drums, colorblind, volume, muted } = this.settings;
     const effectiveMuted = muted || volume === 0;
     const litCount = muted ? 0 : Math.ceil(volume / 20);
     const fsSupported = Boolean(document.fullscreenEnabled);
@@ -324,7 +330,7 @@ class RgbPocketApp {
             </div>
           </div>
 
-          <div class="setting-row setting-row-pair">
+          <div class="setting-row setting-row-trio">
             <div class="setting-pair-item">
               <span class="setting-lbl">${t(lang, 'sfxLabel')}</span>
               <button type="button" class="st-btn st-toggle ${sfx ? 'is-active' : ''}" data-role="st-sfx">${t(lang, sfx ? 'on' : 'off')}</button>
@@ -332,6 +338,10 @@ class RgbPocketApp {
             <div class="setting-pair-item">
               <span class="setting-lbl">${t(lang, 'bgmLabel')}</span>
               <button type="button" class="st-btn st-toggle ${bgm ? 'is-active' : ''}" data-role="st-bgm">${t(lang, bgm ? 'on' : 'off')}</button>
+            </div>
+            <div class="setting-pair-item">
+              <span class="setting-lbl">${t(lang, 'drumsLabel')}</span>
+              <button type="button" class="st-btn st-toggle ${drums ? 'is-active' : ''}" data-role="st-drums">${t(lang, drums ? 'on' : 'off')}</button>
             </div>
           </div>
 
@@ -394,6 +404,14 @@ class RgbPocketApp {
       this.audio.unlock();
       this.settings.bgm = !this.settings.bgm;
       this.audio.setBgm(this.settings.bgm);
+      saveSettings(this.settings);
+      this.audio.playUiClick();
+      this.renderSettingsMenu();
+    });
+    this.settingsOverlayEl.querySelector('[data-role="st-drums"]')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.settings.drums = !this.settings.drums;
+      this.audio.setDrums(this.settings.drums);
       saveSettings(this.settings);
       this.audio.playUiClick();
       this.renderSettingsMenu();
@@ -466,6 +484,11 @@ class RgbPocketApp {
   }
 
   private bindGlobalEvents(): void {
+    const unlockOnce = () => {
+      this.audio.unlock();
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+
     document.addEventListener('fullscreenchange', () => {
       document.body.classList.toggle('is-fullscreen', Boolean(document.fullscreenElement));
       if (this.settingsOpen) this.renderSettingsMenu();
@@ -480,6 +503,7 @@ class RgbPocketApp {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      this.audio.unlock();
 
       if (e.code === 'Escape') {
         if (this.settingsOpen) {
@@ -674,9 +698,22 @@ class RgbPocketApp {
     }
   }
 
+  private updateFooterBadge(): void {
+    if (!this.footerBadgeEl) return;
+    const title = this.audio.getActiveTrackTitle();
+    if (title) {
+      this.footerBadgeEl.textContent = `♪ ${title}`;
+      this.footerBadgeEl.classList.add('is-playing');
+    } else {
+      this.footerBadgeEl.textContent = 'R·G·B 8-BIT';
+      this.footerBadgeEl.classList.remove('is-playing');
+    }
+  }
+
   private showMenu(): void {
     this.unmountActiveGame();
-    this.audio.stopBgm();
+    this.audio.setDuck('game', 1);
+    this.audio.startBgm('menu', 1);
     this.view = 'menu';
     this.setButtonMode('rgb');
     this.menuBtn.disabled = true;
@@ -745,7 +782,6 @@ class RgbPocketApp {
 
   private showFusionModeSelect(): void {
     this.unmountActiveGame();
-    this.audio.stopBgm();
     this.view = 'fusion-mode';
     this.menuBtn.disabled = false;
     this.setButtonMode('rgb');
@@ -838,12 +874,16 @@ class RgbPocketApp {
 
     this.activeGame = controller;
     this.setButtonMode(controller.buttonMode);
-    this.audio.startBgm(1);
+    this.audio.setDuck('game', 1);
+    if (gameId !== 'medley') {
+      this.audio.startBgm(gameId, 1);
+    }
     controller.mount(this.screenEl);
   }
 
   private handleGameFinish(raw: Omit<GameResult, 'rank' | 'isNewRecord'>): void {
     this.unmountActiveGame();
+    this.audio.setDuck('game', 1);
     this.audio.stopBgm();
     this.audio.playGameOver();
 

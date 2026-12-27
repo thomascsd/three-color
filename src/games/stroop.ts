@@ -39,6 +39,7 @@ export class StroopGame implements GameController {
   private destroyed = false;
   private finished = false;
   private paused = false;
+  private hurryUp = false;
   private rafId: number | null = null;
   private lastTs = 0;
 
@@ -369,6 +370,10 @@ export class StroopGame implements GameController {
 
     if (!this.ctx.medley) {
       this.totalRemainingMs = Math.max(0, this.totalRemainingMs - dt);
+      if (this.totalRemainingMs <= 10_000 && !this.hurryUp) {
+        this.hurryUp = true;
+        this.ctx.audio.setTempo(1.18);
+      }
       if (this.totalRemainingMs <= 0) {
         this.updateHud();
         this.finishSingle();

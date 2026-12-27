@@ -1,4 +1,5 @@
-import type { ColorId } from './types';
+import { BGM_TRACKS } from './tracks';
+import type { BgmTrackId, ColorId } from './types';
 
 const MATRIX_FREQS = [262, 294, 330, 392, 440, 523, 587, 659, 784] as const;
 
@@ -8,46 +9,51 @@ const COLOR_FREQS: Record<ColorId, number> = {
   blue: 554.37,
 };
 
-// Upbeat 16-step retro chiptune pattern (MIDI-inspired frequencies, 0 = rest)
-const LEAD_PATTERN = [
-  523.25, 0, 659.25, 0, 783.99, 0, 659.25, 587.33,
-  523.25, 0, 392.0, 0, 440.0, 523.25, 587.33, 0,
-  659.25, 0, 783.99, 0, 880.0, 0, 783.99, 659.25,
-  587.33, 0, 523.25, 0, 493.88, 440.0, 392.0, 0,
-];
-
-const BASS_PATTERN = [
-  130.81, 0, 196.0, 0, 130.81, 0, 196.0, 0,
-  110.0, 0, 164.81, 0, 110.0, 0, 164.81, 0,
-  174.61, 0, 261.63, 0, 174.61, 0, 261.63, 0,
-  196.0, 0, 246.94, 0, 196.0, 146.83, 196.0, 0,
-];
-
 export class RetroAudio {
   private static readonly MASTER_BOOST = 3.0; // +200% volume boost (3x gain)
 
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private bgmGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+
   private sfxEnabled = true;
   private bgmEnabled = true;
+  private drumsEnabled = true;
   private volume = 80;
   private muted = false;
+
+  private ducks: Record<'settings' | 'game', number> = {
+    settings: 1,
+    game: 1,
+  };
+
+  private currentTrackId: BgmTrackId = 'menu';
   private bgmTimer: number | null = null;
   private bgmStep = 0;
   private bgmWanted = false;
   private bgmTempoScale = 1;
+  private trackChangeListener: (() => void) | null = null;
   private boundVisibility: () => void;
 
-  constructor(sfx: boolean, bgm: boolean, volume = 80, muted = false) {
+  constructor(
+    sfx: boolean,
+    bgm: boolean,
+    volume = 80,
+    muted = false,
+    drums = true,
+  ) {
     this.sfxEnabled = sfx;
     this.bgmEnabled = bgm;
     this.volume = Math.max(0, Math.min(100, volume));
     this.muted = muted;
+    this.drumsEnabled = drums;
+
     this.boundVisibility = () => {
       if (document.hidden) {
         this.clearBgmTimer();
-      } else if (this.bgmWanted && this.bgmEnabled) {
+      } else if (this.bgmWanted && this.bgmEnabled && this.ctx?.state === 'running') {
         this.scheduleBgmTick();
       }
     };
@@ -57,10 +63,15 @@ export class RetroAudio {
   public destroy(): void {
     this.stopBgm();
     document.removeEventListener('visibilitychange', this.boundVisibility);
+    if (this.bgmGain) {
+      this.bgmGain.disconnect();
+      this.bgmGain = null;
+    }
     if (this.compressor) {
       this.compressor.disconnect();
       this.compressor = null;
     }
+    this.noiseBuffer = null;
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
@@ -68,10 +79,32 @@ export class RetroAudio {
     }
   }
 
+  public setTrackChangeListener(cb: (() => void) | null): void {
+    this.trackChangeListener = cb;
+  }
+
+  private emitTrackChange(): void {
+    this.trackChangeListener?.();
+  }
+
+  public getActiveTrackTitle(): string | null {
+    if (!this.bgmWanted || !this.bgmEnabled || this.muted || this.volume <= 0) {
+      return null;
+    }
+    return BGM_TRACKS[this.currentTrackId].title;
+  }
+
   public unlock(): void {
     const ctx = this.ensureContext();
-    if (ctx && ctx.state === 'suspended') {
-      void ctx.resume();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().then(() => {
+        if (this.bgmWanted && this.bgmEnabled && this.bgmTimer === null && !document.hidden) {
+          this.scheduleBgmTick();
+        }
+      });
+    } else if (this.bgmWanted && this.bgmEnabled && this.bgmTimer === null && !document.hidden) {
+      this.scheduleBgmTick();
     }
   }
 
@@ -79,14 +112,25 @@ export class RetroAudio {
     this.sfxEnabled = enabled;
   }
 
+  public setDrums(enabled: boolean): void {
+    this.drumsEnabled = enabled;
+  }
+
   public setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(100, volume));
     this.applyMasterGain();
+    this.emitTrackChange();
   }
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
     this.applyMasterGain();
+    this.emitTrackChange();
+  }
+
+  public setDuck(source: 'settings' | 'game', factor: number): void {
+    this.ducks[source] = Math.max(0, Math.min(1, factor));
+    this.applyBgmDuck();
   }
 
   private applyMasterGain(): void {
@@ -95,34 +139,45 @@ export class RetroAudio {
     this.masterGain.gain.setValueAtTime(effective, this.ctx.currentTime);
   }
 
+  private applyBgmDuck(): void {
+    if (!this.ctx || !this.bgmGain) return;
+    const effective = Math.min(this.ducks.settings, this.ducks.game);
+    this.bgmGain.gain.setTargetAtTime(effective, this.ctx.currentTime, 0.04);
+  }
+
   public setBgm(enabled: boolean): void {
     this.bgmEnabled = enabled;
     if (!enabled) {
       this.clearBgmTimer();
     } else if (this.bgmWanted && !document.hidden) {
       this.unlock();
-      this.scheduleBgmTick();
+      if (this.ctx?.state === 'running') {
+        this.scheduleBgmTick();
+      }
     }
+    this.emitTrackChange();
   }
 
   public setTempo(scale: number): void {
     this.bgmTempoScale = Math.max(0.75, Math.min(1.6, scale));
   }
 
-  public startBgm(tempoScale = 1): void {
+  public startBgm(trackId: BgmTrackId, tempoScale = 1): void {
+    this.currentTrackId = trackId;
     this.bgmTempoScale = Math.max(0.75, Math.min(1.6, tempoScale));
     this.bgmWanted = true;
     this.bgmStep = 0;
     this.clearBgmTimer();
-    if (this.bgmEnabled && !document.hidden) {
-      this.unlock();
+    if (this.bgmEnabled && !document.hidden && this.ctx?.state === 'running') {
       this.scheduleBgmTick();
     }
+    this.emitTrackChange();
   }
 
   public stopBgm(): void {
     this.bgmWanted = false;
     this.clearBgmTimer();
+    this.emitTrackChange();
   }
 
   private clearBgmTimer(): void {
@@ -135,28 +190,111 @@ export class RetroAudio {
   private scheduleBgmTick(): void {
     this.clearBgmTimer();
     if (!this.bgmWanted || !this.bgmEnabled || document.hidden) return;
-    const baseStepMs = (60000 / 132) / 2; // eighth-note pulse at ~132 BPM
-    const stepMs = Math.max(105, Math.round(baseStepMs / this.bgmTempoScale));
+    const track = BGM_TRACKS[this.currentTrackId];
+    const baseStepMs = 60000 / track.bpm / 2; // eighth-note grid
+    const stepMs = Math.max(85, Math.round(baseStepMs / this.bgmTempoScale));
 
-    this.playBgmNote(this.bgmStep, stepMs / 1000);
-    this.bgmStep = (this.bgmStep + 1) % LEAD_PATTERN.length;
+    this.playBgmStep(track, this.bgmStep, stepMs / 1000);
+    this.bgmStep = (this.bgmStep + 1) % track.lead.length;
 
     this.bgmTimer = window.setTimeout(() => this.scheduleBgmTick(), stepMs);
   }
 
-  private playBgmNote(step: number, durSec: number): void {
+  private playBgmStep(
+    track: (typeof BGM_TRACKS)[BgmTrackId],
+    step: number,
+    durSec: number,
+  ): void {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
+    const dest = this.bgmGain ?? this.masterGain ?? ctx?.destination;
+    if (!ctx || !dest || ctx.state !== 'running') return;
     const now = ctx.currentTime;
-    const leadFreq = LEAD_PATTERN[step];
-    const bassFreq = BASS_PATTERN[step];
+
+    const leadFreq = track.lead[step];
+    const arpFreq = track.arp[step];
+    const bassFreq = track.bass[step];
+    const drumChar = track.drums[step] ?? '.';
 
     if (leadFreq > 0) {
-      this.tone(leadFreq, now, durSec * 0.72, 'square', 0.028);
+      this.toneTo(dest, leadFreq, now, durSec * 0.74, track.leadWave, track.leadVol);
+    }
+    if (arpFreq > 0) {
+      this.toneTo(dest, arpFreq, now, durSec * 0.56, track.arpWave, track.arpVol);
     }
     if (bassFreq > 0) {
-      this.tone(bassFreq, now, durSec * 0.88, 'triangle', 0.055);
+      this.toneTo(dest, bassFreq, now, durSec * 0.86, track.bassWave, track.bassVol);
     }
+
+    if (this.drumsEnabled && drumChar !== '.') {
+      if (drumChar === 'K' || drumChar === 'B') {
+        this.playKick(ctx, dest, now);
+      }
+      if (drumChar === 'S') {
+        this.playSnare(ctx, dest, now);
+      }
+      if (drumChar === 'H' || drumChar === 'B') {
+        this.playHiHat(ctx, dest, now, drumChar === 'B' ? 0.015 : 0.022);
+      }
+    }
+  }
+
+  private playKick(ctx: AudioContext, dest: AudioNode, now: number): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.085);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.095, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.1);
+  }
+
+  private playSnare(ctx: AudioContext, dest: AudioNode, now: number): void {
+    // Crisp filtered noise burst
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1600, now);
+      filter.Q.setValueAtTime(0.9, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(dest);
+      src.start(now);
+      src.stop(now + 0.075);
+    }
+    // Soft body pop
+    this.toneTo(dest, 180, now, 0.04, 'triangle', 0.04, 100);
+  }
+
+  private playHiHat(
+    ctx: AudioContext,
+    dest: AudioNode,
+    now: number,
+    volume: number,
+  ): void {
+    if (!this.noiseBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(6800, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(dest);
+    src.start(now);
+    src.stop(now + 0.03);
   }
 
   private ensureContext(): AudioContext | null {
@@ -168,6 +306,9 @@ export class RetroAudio {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
+      this.bgmGain = this.ctx.createGain();
+      this.bgmGain.connect(this.masterGain);
+
       if (typeof this.ctx.createDynamicsCompressor === 'function') {
         const comp = this.ctx.createDynamicsCompressor();
         comp.threshold.setValueAtTime(-6, this.ctx.currentTime);
@@ -181,12 +322,24 @@ export class RetroAudio {
       } else {
         this.masterGain.connect(this.ctx.destination);
       }
+
+      // Reusable 0.15s mono white-noise buffer for zero-GC pixel drums
+      const len = Math.floor(this.ctx.sampleRate * 0.15);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      this.noiseBuffer = buf;
+
       this.applyMasterGain();
+      this.applyBgmDuck();
     }
     return this.ctx;
   }
 
-  private tone(
+  private toneTo(
+    dest: AudioNode,
     freq: number,
     startTime: number,
     duration: number,
@@ -208,9 +361,30 @@ export class RetroAudio {
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
     osc.connect(gain);
-    gain.connect(this.masterGain ?? ctx.destination);
+    gain.connect(dest);
     osc.start(startTime);
     osc.stop(startTime + duration + 0.01);
+  }
+
+  private tone(
+    freq: number,
+    startTime: number,
+    duration: number,
+    type: OscillatorType,
+    volume: number,
+    endFreq?: number,
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.toneTo(
+      this.masterGain ?? ctx.destination,
+      freq,
+      startTime,
+      duration,
+      type,
+      volume,
+      endFreq,
+    );
   }
 
   private canSfx(): AudioContext | null {

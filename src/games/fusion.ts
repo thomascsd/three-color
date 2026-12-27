@@ -92,6 +92,7 @@ export class FusionGame implements GameController {
   private destroyed = false;
   private finished = false;
   private paused = false;
+  private hurryUp = false;
   private rafId: number | null = null;
   private lastTs = 0;
 
@@ -293,6 +294,7 @@ export class FusionGame implements GameController {
     this.level = 1;
     this.maxChain = 0;
     this.chain = 1;
+    this.hurryUp = false;
     this.timeRemainingMs = TIMED_TOTAL_MS;
     this.state = 'falling';
     this.wipeCells = [];
@@ -607,7 +609,7 @@ export class FusionGame implements GameController {
     const nextLevel = 1 + this.linesCleared;
     if (!this.ctx.medley && nextLevel > this.level) {
       this.level = nextLevel;
-      this.ctx.audio.setTempo(1 + Math.min(0.4, (this.level - 1) * 0.05));
+      this.syncBgmTempo();
       this.texts.push({
         x: BOARD_X + BOARD_W / 2,
         y: BOARD_Y + CELL_H * 3,
@@ -835,12 +837,23 @@ export class FusionGame implements GameController {
     }
   };
 
+  private syncBgmTempo(): void {
+    if (this.ctx.medley) return;
+    const base = 1 + Math.min(0.4, (this.level - 1) * 0.05);
+    const scale = this.hurryUp ? base * 1.18 : base;
+    this.ctx.audio.setTempo(scale);
+  }
+
   private update(dt: number): void {
     this.pulseTime += dt;
     this.shakeTime = Math.max(0, this.shakeTime - dt);
 
     if (!this.ctx.medley && this.mode === 'timed') {
       this.timeRemainingMs = Math.max(0, this.timeRemainingMs - dt * 1000);
+      if (this.timeRemainingMs <= 10_000 && !this.hurryUp) {
+        this.hurryUp = true;
+        this.syncBgmTempo();
+      }
       this.updateHud();
       if (this.timeRemainingMs <= 0) {
         this.finishSingle();
