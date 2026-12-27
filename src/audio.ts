@@ -1,34 +1,44 @@
 import { BGM_TRACKS } from './tracks';
 import type { BgmTrackId, ColorId } from './types';
 
+// 3x3 記憶矩陣 9 個格子的對應音效頻率（Hz）
 const MATRIX_FREQS = [262, 294, 330, 392, 440, 523, 587, 659, 784] as const;
 
+// 紅、綠、藍三原色對應的提示音頻率（Hz）
 const COLOR_FREQS: Record<ColorId, number> = {
   red: 330,
   green: 440,
   blue: 554.37,
 };
 
+/**
+ * 復古晶片風格音訊引擎（基於 Web Audio API 即時合成 BGM 與遊戲音效）
+ */
 export class RetroAudio {
-  private static readonly MASTER_BOOST = 3.0; // +200% volume boost (3x gain)
+  /** 主音量增益倍率：+200%（3 倍增益），搭配壓縮器避免破音 */
+  private static readonly MASTER_BOOST = 3.0;
 
+  // Web Audio 核心節點與快取資源
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
+  // 音訊開關與音量設定
   private sfxEnabled = true;
   private bgmEnabled = true;
   private drumsEnabled = true;
   private volume = 80;
   private muted = false;
 
+  // BGM 自動壓低音量（ducking）係數：設定介面與遊戲情境各自獨立控制，取較小值生效
   private ducks: Record<'settings' | 'game', number> = {
     settings: 1,
     game: 1,
   };
 
+  // BGM 播放與節拍排程狀態
   private currentTrackId: BgmTrackId = 'menu';
   private bgmTimer: number | null = null;
   private bgmStep = 0;
@@ -50,6 +60,7 @@ export class RetroAudio {
     this.muted = muted;
     this.drumsEnabled = drums;
 
+    // 監聽瀏覽器分頁可見狀態：切到背景時暫停 BGM 排程，切回前景時自動恢復
     this.boundVisibility = () => {
       if (document.hidden) {
         this.clearBgmTimer();
@@ -60,6 +71,7 @@ export class RetroAudio {
     document.addEventListener('visibilitychange', this.boundVisibility);
   }
 
+  /** 釋放所有音訊資源與事件監聽 */
   public destroy(): void {
     this.stopBgm();
     document.removeEventListener('visibilitychange', this.boundVisibility);
@@ -79,6 +91,7 @@ export class RetroAudio {
     }
   }
 
+  /** 註冊曲目或播放狀態變更時的回呼（供 UI 更新目前播放曲名） */
   public setTrackChangeListener(cb: (() => void) | null): void {
     this.trackChangeListener = cb;
   }
@@ -87,6 +100,7 @@ export class RetroAudio {
     this.trackChangeListener?.();
   }
 
+  /** 取得目前實際播放中的 BGM 曲名；若未播放或靜音則回傳 null */
   public getActiveTrackTitle(): string | null {
     if (!this.bgmWanted || !this.bgmEnabled || this.muted || this.volume <= 0) {
       return null;
@@ -94,6 +108,7 @@ export class RetroAudio {
     return BGM_TRACKS[this.currentTrackId].title;
   }
 
+  /** 於使用者互動時解鎖瀏覽器 AudioContext 自動播放限制，並啟動待播放的 BGM */
   public unlock(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -108,43 +123,51 @@ export class RetroAudio {
     }
   }
 
+  /** 開關遊戲音效（SFX） */
   public setSfx(enabled: boolean): void {
     this.sfxEnabled = enabled;
   }
 
+  /** 開關 BGM 鼓組聲部 */
   public setDrums(enabled: boolean): void {
     this.drumsEnabled = enabled;
   }
 
+  /** 設定主音量（0～100） */
   public setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(100, volume));
     this.applyMasterGain();
     this.emitTrackChange();
   }
 
+  /** 設定靜音狀態 */
   public setMuted(muted: boolean): void {
     this.muted = muted;
     this.applyMasterGain();
     this.emitTrackChange();
   }
 
+  /** 設定 BGM 音量壓低係數（0～1），用於開啟設定視窗或特定遊戲事件時降低背景音 */
   public setDuck(source: 'settings' | 'game', factor: number): void {
     this.ducks[source] = Math.max(0, Math.min(1, factor));
     this.applyBgmDuck();
   }
 
+  /** 將目前的音量與靜音狀態套用到 masterGain 節點 */
   private applyMasterGain(): void {
     if (!this.ctx || !this.masterGain) return;
     const effective = this.muted ? 0 : (this.volume / 100) * RetroAudio.MASTER_BOOST;
     this.masterGain.gain.setValueAtTime(effective, this.ctx.currentTime);
   }
 
+  /** 平滑過渡 BGM 的 ducking 音量係數 */
   private applyBgmDuck(): void {
     if (!this.ctx || !this.bgmGain) return;
     const effective = Math.min(this.ducks.settings, this.ducks.game);
     this.bgmGain.gain.setTargetAtTime(effective, this.ctx.currentTime, 0.04);
   }
 
+  /** 開關背景音樂 */
   public setBgm(enabled: boolean): void {
     this.bgmEnabled = enabled;
     if (!enabled) {
@@ -158,10 +181,12 @@ export class RetroAudio {
     this.emitTrackChange();
   }
 
+  /** 動態調整 BGM 播放速度倍率（限制在 0.75x～1.6x） */
   public setTempo(scale: number): void {
     this.bgmTempoScale = Math.max(0.75, Math.min(1.6, scale));
   }
 
+  /** 切換並開始播放指定的 BGM 曲目 */
   public startBgm(trackId: BgmTrackId, tempoScale = 1): void {
     this.currentTrackId = trackId;
     this.bgmTempoScale = Math.max(0.75, Math.min(1.6, tempoScale));
@@ -174,12 +199,14 @@ export class RetroAudio {
     this.emitTrackChange();
   }
 
+  /** 停止播放 BGM */
   public stopBgm(): void {
     this.bgmWanted = false;
     this.clearBgmTimer();
     this.emitTrackChange();
   }
 
+  /** 清除目前的節拍計時器 */
   private clearBgmTimer(): void {
     if (this.bgmTimer !== null) {
       window.clearTimeout(this.bgmTimer);
@@ -187,11 +214,12 @@ export class RetroAudio {
     }
   }
 
+  /** 依目前曲目的 BPM 與速度倍率，逐拍排程下一個八分音符步進 */
   private scheduleBgmTick(): void {
     this.clearBgmTimer();
     if (!this.bgmWanted || !this.bgmEnabled || document.hidden) return;
     const track = BGM_TRACKS[this.currentTrackId];
-    const baseStepMs = 60000 / track.bpm / 2; // eighth-note grid
+    const baseStepMs = 60000 / track.bpm / 2; // 八分音符時間網格（毫秒）
     const stepMs = Math.max(85, Math.round(baseStepMs / this.bgmTempoScale));
 
     this.playBgmStep(track, this.bgmStep, stepMs / 1000);
@@ -200,6 +228,7 @@ export class RetroAudio {
     this.bgmTimer = window.setTimeout(() => this.scheduleBgmTick(), stepMs);
   }
 
+  /** 播放單一步進中的所有聲部（主旋律、琶音、貝斯、鼓組） */
   private playBgmStep(
     track: (typeof BGM_TRACKS)[BgmTrackId],
     step: number,
@@ -225,6 +254,7 @@ export class RetroAudio {
       this.toneTo(dest, bassFreq, now, durSec * 0.86, track.bassWave, track.bassVol);
     }
 
+    // 依鼓組字元觸發對應打擊音色（K: 大鼓、S: 小鼓、H: 腳踏鈸、B: 大鼓+腳踏鈸）
     if (this.drumsEnabled && drumChar !== '.') {
       if (drumChar === 'K' || drumChar === 'B') {
         this.playKick(ctx, dest, now);
@@ -238,6 +268,7 @@ export class RetroAudio {
     }
   }
 
+  /** 合成復古大鼓（Kick）：正弦波頻率從 145Hz 快速滑降至 42Hz */
   private playKick(ctx: AudioContext, dest: AudioNode, now: number): void {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -253,8 +284,9 @@ export class RetroAudio {
     osc.stop(now + 0.1);
   }
 
+  /** 合成復古小鼓（Snare）：帶通濾波白噪音搭配短促三角波鼓身 */
   private playSnare(ctx: AudioContext, dest: AudioNode, now: number): void {
-    // Crisp filtered noise burst
+    // 清脆的濾波噪音爆發聲
     if (this.noiseBuffer) {
       const src = ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
@@ -271,10 +303,11 @@ export class RetroAudio {
       src.start(now);
       src.stop(now + 0.075);
     }
-    // Soft body pop
+    // 柔和的低頻鼓身共鳴
     this.toneTo(dest, 180, now, 0.04, 'triangle', 0.04, 100);
   }
 
+  /** 合成復古腳踏鈸（Hi-Hat）：高通濾波白噪音做極短促衰減 */
   private playHiHat(
     ctx: AudioContext,
     dest: AudioNode,
@@ -297,6 +330,7 @@ export class RetroAudio {
     src.stop(now + 0.03);
   }
 
+  /** 延遲初始化 AudioContext 與混音管線（bgmGain → masterGain → compressor → destination） */
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
@@ -309,6 +343,7 @@ export class RetroAudio {
       this.bgmGain = this.ctx.createGain();
       this.bgmGain.connect(this.masterGain);
 
+      // 串接動態壓縮器以防止多聲部疊加或增益放大時產生破音
       if (typeof this.ctx.createDynamicsCompressor === 'function') {
         const comp = this.ctx.createDynamicsCompressor();
         comp.threshold.setValueAtTime(-6, this.ctx.currentTime);
@@ -323,7 +358,7 @@ export class RetroAudio {
         this.masterGain.connect(this.ctx.destination);
       }
 
-      // Reusable 0.15s mono white-noise buffer for zero-GC pixel drums
+      // 預先產生 0.15 秒單聲道白噪音緩衝區，供像素鼓組重複使用以減少 GC 負擔
       const len = Math.floor(this.ctx.sampleRate * 0.15);
       const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const data = buf.getChannelData(0);
@@ -338,6 +373,7 @@ export class RetroAudio {
     return this.ctx;
   }
 
+  /** 產生單一合成音符並輸出至指定節點（支援起始/結束頻率滑音與包絡線衰減） */
   private toneTo(
     dest: AudioNode,
     freq: number,
@@ -366,6 +402,7 @@ export class RetroAudio {
     osc.stop(startTime + duration + 0.01);
   }
 
+  /** 產生音效並直接輸出至主音量節點（供 SFX 使用） */
   private tone(
     freq: number,
     startTime: number,
@@ -387,6 +424,7 @@ export class RetroAudio {
     );
   }
 
+  /** 檢查 SFX 是否啟用並確保 AudioContext 處於可播放狀態 */
   private canSfx(): AudioContext | null {
     if (!this.sfxEnabled) return null;
     const ctx = this.ensureContext();
@@ -397,18 +435,21 @@ export class RetroAudio {
     return ctx;
   }
 
+  /** 介面按鈕點擊音效 */
   public playUiClick(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
     this.tone(660, ctx.currentTime, 0.055, 'square', 0.06, 880);
   }
 
+  /** 三原色按鍵提示音 */
   public playColorTone(color: ColorId): void {
     const ctx = this.canSfx();
     if (!ctx) return;
     this.tone(COLOR_FREQS[color], ctx.currentTime, 0.09, 'square', 0.065);
   }
 
+  /** 3x3 記憶矩陣格子音階提示音 */
   public playMatrixTone(index: number): void {
     const ctx = this.canSfx();
     if (!ctx) return;
@@ -417,6 +458,7 @@ export class RetroAudio {
     this.tone(freq * 0.5, ctx.currentTime, 0.14, 'triangle', 0.05);
   }
 
+  /** 答對音效（音高會隨連擊數 combo 逐步升高） */
   public playCorrect(combo = 1): void {
     const ctx = this.canSfx();
     if (!ctx) return;
@@ -426,6 +468,7 @@ export class RetroAudio {
     this.tone(784 + boost, now + 0.06, 0.11, 'square', 0.08);
   }
 
+  /** Perfect 判定音效 */
   public playPerfect(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
@@ -434,6 +477,7 @@ export class RetroAudio {
     this.tone(988, now + 0.05, 0.11, 'square', 0.085);
   }
 
+  /** Good 判定音效 */
   public playGood(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
@@ -442,6 +486,7 @@ export class RetroAudio {
     this.tone(659, now + 0.045, 0.08, 'square', 0.055);
   }
 
+  /** 答錯音效 */
   public playWrong(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
@@ -450,6 +495,7 @@ export class RetroAudio {
     this.tone(140, now + 0.08, 0.15, 'square', 0.06, 85);
   }
 
+  /** 受傷／扣血音效 */
   public playDamage(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
@@ -458,6 +504,7 @@ export class RetroAudio {
     this.tone(160, now + 0.09, 0.2, 'sawtooth', 0.1, 55);
   }
 
+  /** 規則反轉提示音效 */
   public playRuleFlip(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
@@ -467,6 +514,7 @@ export class RetroAudio {
     this.tone(880, now + 0.11, 0.12, 'triangle', 0.1);
   }
 
+  /** 切換卡匣／模式音效 */
   public playCartridgeSwap(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
@@ -477,6 +525,7 @@ export class RetroAudio {
     this.tone(523, now + 0.21, 0.16, 'square', 0.085);
   }
 
+  /** 過關慶祝音效 */
   public playStageClear(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
@@ -487,6 +536,7 @@ export class RetroAudio {
     });
   }
 
+  /** 遊戲結束下行音效 */
   public playGameOver(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
@@ -497,18 +547,21 @@ export class RetroAudio {
     });
   }
 
+  /** 方塊左右移動音效 */
   public playMove(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
     this.tone(360, ctx.currentTime, 0.032, 'square', 0.045, 420);
   }
 
+  /** 方塊快速落下（Hard Drop）音效 */
   public playHardDrop(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
     this.tone(180, ctx.currentTime, 0.09, 'triangle', 0.11, 75);
   }
 
+  /** 顏色融合音效 */
   public playFuse(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
@@ -517,6 +570,7 @@ export class RetroAudio {
     this.tone(660, now + 0.05, 0.09, 'triangle', 0.075, 880);
   }
 
+  /** 白光雷射消除音效（音高隨連鎖段數 chain 遞增） */
   public playWhiteLaser(chain = 1): void {
     const ctx = this.canSfx();
     if (!ctx) return;
