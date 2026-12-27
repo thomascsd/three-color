@@ -1,5 +1,6 @@
 import { gameTitleKey, t } from '../i18n';
 import type {
+  ButtonMode,
   ColorId,
   GameContext,
   GameController,
@@ -7,6 +8,7 @@ import type {
   SingleGameId,
 } from '../types';
 import { DefenseGame } from './defense';
+import { FusionGame } from './fusion';
 import { MemoryGame } from './memory';
 import { StroopGame } from './stroop';
 
@@ -14,7 +16,7 @@ const SWAP_DURATION_MS = 1100;
 
 export class MedleyGame implements GameController {
   public readonly id = 'medley' as const;
-  public usesRgbButtons = true;
+  public buttonMode: ButtonMode = 'rgb';
 
   private ctx: GameContext;
   private root: HTMLElement | null = null;
@@ -99,9 +101,22 @@ export class MedleyGame implements GameController {
     this.activeChild?.handleColorPress(color);
   }
 
+  public handleButtonDown(slot: 0 | 1 | 2): void {
+    if (this.destroyed || this.finished || this.paused || this.swapping) return;
+    this.activeChild?.handleButtonDown?.(slot);
+  }
+
+  public handleButtonUp(slot: 0 | 1 | 2): void {
+    this.activeChild?.handleButtonUp?.(slot);
+  }
+
   public handleKeyDown(e: KeyboardEvent): boolean {
     if (this.destroyed || this.finished || this.paused || this.swapping) return false;
     return this.activeChild?.handleKeyDown(e) ?? false;
+  }
+
+  public handleKeyUp(e: KeyboardEvent): void {
+    this.activeChild?.handleKeyUp?.(e);
   }
 
   private clearTimers(): void {
@@ -130,7 +145,7 @@ export class MedleyGame implements GameController {
 
   private pickNextGame(): SingleGameId {
     if (this.bag.length === 0) {
-      this.bag = ['stroop', 'defense', 'memory'];
+      this.bag = ['stroop', 'defense', 'memory', 'fusion'];
       for (let i = this.bag.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]];
@@ -147,7 +162,14 @@ export class MedleyGame implements GameController {
   private targetFor(gameId: SingleGameId, speedLevel: number): number {
     if (gameId === 'stroop') return 5;
     if (gameId === 'defense') return 6 + Math.min(4, speedLevel);
+    if (gameId === 'fusion') return 1;
     return 1;
+  }
+
+  private buttonModeFor(gameId: SingleGameId): ButtonMode {
+    if (gameId === 'memory') return 'none';
+    if (gameId === 'fusion') return 'dpad';
+    return 'rgb';
   }
 
   private nextStage(leveledUp: boolean): void {
@@ -163,8 +185,8 @@ export class MedleyGame implements GameController {
     this.ctx.audio.playCartridgeSwap();
 
     // Update shell button hint immediately for incoming game
-    this.usesRgbButtons = nextId !== 'memory';
-    this.ctx.onButtonModeChange?.(this.usesRgbButtons);
+    this.buttonMode = this.buttonModeFor(nextId);
+    this.ctx.onButtonModeChange?.(this.buttonMode);
 
     this.showOverlay(nextId, target, leveledUp);
 
@@ -211,11 +233,13 @@ export class MedleyGame implements GameController {
         ? new StroopGame(childCtx)
         : gameId === 'defense'
           ? new DefenseGame(childCtx)
-          : new MemoryGame(childCtx);
+          : gameId === 'fusion'
+            ? new FusionGame(childCtx)
+            : new MemoryGame(childCtx);
 
     this.activeChild = child;
-    this.usesRgbButtons = child.usesRgbButtons;
-    this.ctx.onButtonModeChange?.(this.usesRgbButtons);
+    this.buttonMode = child.buttonMode;
+    this.ctx.onButtonModeChange?.(this.buttonMode);
     child.mount(this.stageEl);
   }
 
@@ -249,6 +273,7 @@ export class MedleyGame implements GameController {
       const lang = this.ctx.getSettings().lang;
       this.ctx.onFinish({
         gameId: 'medley',
+        recordId: 'medley',
         score: this.score,
         maxCombo: this.maxCombo,
         detailText: t(lang, 'medley_detail', { stages: this.stagesCleared }),
@@ -273,14 +298,22 @@ export class MedleyGame implements GameController {
         ? 'stroop_goal'
         : gameId === 'defense'
           ? 'defense_goal'
-          : 'memory_goal';
+          : gameId === 'fusion'
+            ? 'fusion_goal'
+            : 'memory_goal';
     const goalVal =
       gameId === 'memory'
         ? Math.min(6, 2 + Math.ceil(this.speedLevel / 2))
         : target;
 
     const accent =
-      gameId === 'stroop' ? 'red' : gameId === 'defense' ? 'green' : 'blue';
+      gameId === 'stroop'
+        ? 'red'
+        : gameId === 'defense'
+          ? 'green'
+          : gameId === 'fusion'
+            ? 'prism'
+            : 'blue';
 
     this.overlayEl.innerHTML = `
       <div class="swap-card swap-${accent}">

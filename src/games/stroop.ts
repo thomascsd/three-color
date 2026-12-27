@@ -21,7 +21,7 @@ const WRONG_PENALTY_MS = 2_000;
 
 export class StroopGame implements GameController {
   public readonly id = 'stroop' as const;
-  public readonly usesRgbButtons = true;
+  public readonly buttonMode = 'rgb' as const;
 
   private ctx: GameContext;
   private root: HTMLElement | null = null;
@@ -349,6 +349,7 @@ export class StroopGame implements GameController {
     const lang = this.ctx.getSettings().lang;
     this.ctx.onFinish({
       gameId: 'stroop',
+      recordId: 'stroop',
       score: this.score,
       maxCombo: this.maxCombo,
       detailText: t(lang, 'stroop_detail', { correct: this.correctCount }),

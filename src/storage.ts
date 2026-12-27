@@ -1,4 +1,4 @@
-import type { GameId, GameRecord, Rank, RecordsMap, Settings } from './types';
+import type { GameRecord, Rank, RecordId, RecordsMap, Settings } from './types';
 
 const SETTINGS_KEY = 'rgb_pocket_settings_v1';
 const RECORDS_KEY = 'rgb_pocket_records_v1';
@@ -27,19 +27,42 @@ const RANK_ORDER: Record<Rank, number> = {
   S: 4,
 };
 
-const RANK_THRESHOLDS: Record<GameId, { S: number; A: number; B: number }> = {
+const RANK_THRESHOLDS: Record<RecordId, { S: number; A: number; B: number }> = {
   stroop: { S: 2800, A: 1800, B: 1000 },
   defense: { S: 3500, A: 2200, B: 1200 },
   memory: { S: 2200, A: 1300, B: 600 },
+  fusion_endless: { S: 4500, A: 2600, B: 1200 },
+  fusion_timed: { S: 3800, A: 2200, B: 1000 },
   medley: { S: 4000, A: 2500, B: 1300 },
 };
 
-export function computeRank(gameId: GameId, score: number): Rank {
-  const th = RANK_THRESHOLDS[gameId];
+const ALL_RECORD_IDS: readonly RecordId[] = [
+  'stroop',
+  'defense',
+  'memory',
+  'fusion_endless',
+  'fusion_timed',
+  'medley',
+];
+
+export function computeRank(recordId: RecordId, score: number): Rank {
+  const th = RANK_THRESHOLDS[recordId];
   if (score >= th.S) return 'S';
   if (score >= th.A) return 'A';
   if (score >= th.B) return 'B';
   return 'C';
+}
+
+export function getFusionBestSummary(records: RecordsMap): {
+  highScore: number;
+  bestRank: Rank;
+} {
+  const e = records.fusion_endless;
+  const tm = records.fusion_timed;
+  return {
+    highScore: Math.max(e.highScore, tm.highScore),
+    bestRank: RANK_ORDER[e.bestRank] >= RANK_ORDER[tm.bestRank] ? e.bestRank : tm.bestRank,
+  };
 }
 
 export function loadSettings(): Settings {
@@ -77,6 +100,8 @@ function defaultRecords(): RecordsMap {
     stroop: { ...EMPTY_RECORD },
     defense: { ...EMPTY_RECORD },
     memory: { ...EMPTY_RECORD },
+    fusion_endless: { ...EMPTY_RECORD },
+    fusion_timed: { ...EMPTY_RECORD },
     medley: { ...EMPTY_RECORD },
   };
 }
@@ -87,8 +112,7 @@ export function loadRecords(): RecordsMap {
     const raw = localStorage.getItem(RECORDS_KEY);
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<RecordsMap>;
-    const ids: GameId[] = ['stroop', 'defense', 'memory', 'medley'];
-    for (const id of ids) {
+    for (const id of ALL_RECORD_IDS) {
       const rec = parsed[id];
       if (rec && typeof rec === 'object') {
         base[id] = {
@@ -112,18 +136,18 @@ export function loadRecords(): RecordsMap {
 }
 
 export function saveGameResult(
-  gameId: GameId,
+  recordId: RecordId,
   score: number,
   maxCombo: number,
 ): { rank: Rank; isNewRecord: boolean; records: RecordsMap } {
   const records = loadRecords();
-  const prev = records[gameId];
+  const prev = records[recordId];
   const safeScore = Math.max(0, Math.floor(score));
   const safeCombo = Math.max(0, Math.floor(maxCombo));
-  const rank = computeRank(gameId, safeScore);
+  const rank = computeRank(recordId, safeScore);
   const isNewRecord = safeScore > prev.highScore;
 
-  records[gameId] = {
+  records[recordId] = {
     highScore: isNewRecord ? safeScore : prev.highScore,
     bestCombo: Math.max(prev.bestCombo, safeCombo),
     bestRank: RANK_ORDER[rank] > RANK_ORDER[prev.bestRank] ? rank : prev.bestRank,

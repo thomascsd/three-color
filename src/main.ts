@@ -1,15 +1,24 @@
 import { RetroAudio } from './audio';
 import { DefenseGame } from './games/defense';
+import { FusionGame } from './games/fusion';
 import { MedleyGame } from './games/medley';
 import { MemoryGame } from './games/memory';
 import { StroopGame } from './games/stroop';
 import { colorLabel, gameTagKey, gameTitleKey, t } from './i18n';
-import { loadRecords, loadSettings, saveGameResult, saveSettings } from './storage';
+import {
+  getFusionBestSummary,
+  loadRecords,
+  loadSettings,
+  saveGameResult,
+  saveSettings,
+} from './storage';
 import './styles/main.css';
 import {
   COLOR_SYMBOLS,
   COLORS,
+  type ButtonMode,
   type ColorId,
+  type FusionMode,
   type GameContext,
   type GameController,
   type GameId,
@@ -17,7 +26,7 @@ import {
   type Settings,
 } from './types';
 
-type ViewMode = 'menu' | 'playing' | 'result';
+type ViewMode = 'menu' | 'fusion-mode' | 'playing' | 'result';
 
 const KEY_TO_COLOR: Record<string, ColorId> = {
   KeyA: 'red',
@@ -31,13 +40,21 @@ const KEY_TO_COLOR: Record<string, ColorId> = {
   ArrowRight: 'blue',
 };
 
-const KEY_HINTS: Record<ColorId, string> = {
+const KEY_HINTS_RGB: Record<ColorId, string> = {
   red: 'A / 1 / ←',
   green: 'S / 2 / ↓',
   blue: 'D / 3 / →',
 };
 
-const GAME_ORDER: readonly GameId[] = ['stroop', 'defense', 'memory', 'medley'] as const;
+const KEY_HINTS_DPAD: readonly string[] = ['A / ←', 'S / ↓', 'D / →'] as const;
+
+const GAME_ORDER: readonly GameId[] = [
+  'stroop',
+  'defense',
+  'memory',
+  'fusion',
+  'medley',
+] as const;
 
 function pixelIconSvg(gameId: GameId): string {
   if (gameId === 'stroop') {
@@ -69,6 +86,15 @@ function pixelIconSvg(gameId: GameId): string {
       <rect x="11" y="11" width="3" height="3" fill="#82B1FF"/>
     </svg>`;
   }
+  if (gameId === 'fusion') {
+    return `<svg viewBox="0 0 16 16" class="px-icon" aria-hidden="true">
+      <rect x="2" y="2" width="4" height="4" fill="#FF4757"/>
+      <rect x="10" y="2" width="4" height="4" fill="#3B82F6"/>
+      <rect x="6" y="10" width="4" height="4" fill="#2ED573"/>
+      <rect x="5" y="5" width="6" height="6" fill="#FFFFFF"/>
+      <rect x="6.5" y="6.5" width="3" height="3" fill="#FFE066"/>
+    </svg>`;
+  }
   return `<svg viewBox="0 0 16 16" class="px-icon" aria-hidden="true">
     <rect x="6.5" y="1" width="3" height="3" fill="#FFE066"/>
     <rect x="4" y="4" width="8" height="3" fill="#FF4757"/>
@@ -87,8 +113,9 @@ class RgbPocketApp {
   private settingsOpen = false;
   private activeGame: GameController | null = null;
   private lastGameId: GameId = 'stroop';
+  private lastFusionMode: FusionMode = 'endless';
   private lastResult: GameResult | null = null;
-  private rgbButtonsEnabled = true;
+  private buttonMode: ButtonMode = 'rgb';
 
   private screenEl!: HTMLElement;
   private settingsOverlayEl!: HTMLElement;
@@ -153,16 +180,17 @@ class RgbPocketApp {
           <div class="key-hint" data-role="key-hint"></div>
           <div class="rgb-btn-row" data-role="rgb-row">
             ${COLORS.map(
-              (c) => `
+              (c, idx) => `
               <button
                 type="button"
                 class="rgb-btn rgb-btn-${c}"
                 data-color="${c}"
+                data-slot="${idx}"
                 aria-label="${c}"
               >
                 <span class="rgb-btn-sym" data-role="sym-${c}">${COLOR_SYMBOLS[c]}</span>
                 <span class="rgb-btn-lbl" data-role="lbl-${c}"></span>
-                <span class="rgb-btn-key">${KEY_HINTS[c]}</span>
+                <span class="rgb-btn-key" data-role="key-${c}">${KEY_HINTS_RGB[c]}</span>
               </button>
             `,
             ).join('')}
@@ -189,15 +217,33 @@ class RgbPocketApp {
     this.settingsBtn = this.mountEl.querySelector('[data-role="settings-btn"]')!;
     this.menuBtn = this.mountEl.querySelector('[data-role="menu-btn"]')!;
 
-    for (const c of COLORS) {
-      this.colorBtns[c] = this.mountEl.querySelector(`[data-color="${c}"]`)!;
-      this.colorBtns[c].addEventListener('pointerdown', (e) => {
+    COLORS.forEach((c, idx) => {
+      const slot = idx as 0 | 1 | 2;
+      const btn = this.mountEl.querySelector<HTMLButtonElement>(`[data-color="${c}"]`)!;
+      this.colorBtns[c] = btn;
+
+      btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         this.audio.unlock();
         if (this.settingsOpen) return;
-        this.triggerColorInput(c);
+        if (this.view === 'playing' && this.buttonMode === 'dpad') {
+          btn.classList.add('is-pressed');
+          this.activeGame?.handleButtonDown?.(slot);
+        } else {
+          this.triggerColorInput(c);
+        }
       });
-    }
+
+      const release = () => {
+        if (this.buttonMode === 'dpad') {
+          btn.classList.remove('is-pressed');
+          this.activeGame?.handleButtonUp?.(slot);
+        }
+      };
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+    });
 
     this.settingsBtn.addEventListener('click', () => {
       this.audio.unlock();
@@ -425,6 +471,12 @@ class RgbPocketApp {
       if (this.settingsOpen) this.renderSettingsMenu();
     });
 
+    window.addEventListener('keyup', (e) => {
+      if (this.view === 'playing' && this.activeGame) {
+        this.activeGame.handleKeyUp?.(e);
+      }
+    });
+
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -470,23 +522,38 @@ class RgbPocketApp {
 
       if (this.settingsOpen) return;
 
+      if (this.view === 'fusion-mode') {
+        if (e.code === 'Digit1' || e.code === 'ArrowLeft' || e.code === 'ArrowUp') {
+          e.preventDefault();
+          this.audio.unlock();
+          this.audio.playCartridgeSwap();
+          this.startGame('fusion', 'endless');
+        } else if (e.code === 'Digit2' || e.code === 'ArrowRight' || e.code === 'ArrowDown') {
+          e.preventDefault();
+          this.audio.unlock();
+          this.audio.playCartridgeSwap();
+          this.startGame('fusion', 'timed');
+        }
+        return;
+      }
+
       if (this.view === 'result') {
         if (e.code === 'Enter' || e.code === 'Space') {
           e.preventDefault();
           this.audio.unlock();
           this.audio.playUiClick();
-          this.startGame(this.lastGameId);
+          this.startGame(this.lastGameId, this.lastFusionMode);
         }
         return;
       }
 
       if (this.view === 'playing' && this.activeGame) {
         this.audio.unlock();
-        // Give active game priority (e.g. Game 3 QWE/ASD/ZXC & Numpad 1-9)
+        // Give active game priority (Game 3 QWE/ASD/ZXC & Game 4 D-pad/Hard Drop)
         if (this.activeGame.handleKeyDown(e)) {
           return;
         }
-        if (this.rgbButtonsEnabled) {
+        if (this.buttonMode === 'rgb') {
           const color = KEY_TO_COLOR[e.code];
           if (color) {
             e.preventDefault();
@@ -499,9 +566,9 @@ class RgbPocketApp {
 
   private triggerColorInput(color: ColorId): void {
     this.flashPhysicalButton(color);
-    if (this.view === 'playing' && this.activeGame && this.rgbButtonsEnabled) {
+    if (this.view === 'playing' && this.activeGame && this.buttonMode === 'rgb') {
       this.activeGame.handleColorPress(color);
-    } else if (this.view === 'menu') {
+    } else if (this.view === 'menu' || this.view === 'fusion-mode') {
       this.audio.playColorTone(color);
     }
   }
@@ -518,19 +585,55 @@ class RgbPocketApp {
     }, 120);
   }
 
-  private setRgbButtonsMode(enabled: boolean): void {
-    this.rgbButtonsEnabled = enabled;
-    this.btnRowEl.classList.toggle('is-dimmed', !enabled);
+  private setButtonMode(mode: ButtonMode): void {
+    this.buttonMode = mode;
+    this.btnRowEl.classList.toggle('is-dimmed', mode === 'none');
+    this.btnRowEl.classList.toggle('is-dpad', mode === 'dpad');
+    this.renderButtonLabels();
     this.updateKeyHint();
+  }
+
+  private renderButtonLabels(): void {
+    const { lang, colorblind } = this.settings;
+    const isDpad = this.buttonMode === 'dpad';
+    const dpadSyms = ['◀', '▼', '▶'];
+    const dpadLbls = [
+      t(lang, 'dpad_left'),
+      t(lang, 'dpad_down'),
+      t(lang, 'dpad_right'),
+    ];
+
+    COLORS.forEach((c, idx) => {
+      const lbl = this.mountEl.querySelector(`[data-role="lbl-${c}"]`);
+      const sym = this.mountEl.querySelector(`[data-role="sym-${c}"]`);
+      const key = this.mountEl.querySelector(`[data-role="key-${c}"]`);
+      if (isDpad) {
+        if (sym) {
+          sym.textContent = dpadSyms[idx];
+          sym.classList.add('show-sym');
+        }
+        if (lbl) lbl.textContent = dpadLbls[idx];
+        if (key) key.textContent = KEY_HINTS_DPAD[idx];
+      } else {
+        if (sym) {
+          sym.textContent = COLOR_SYMBOLS[c];
+          sym.classList.toggle('show-sym', colorblind);
+        }
+        if (lbl) lbl.textContent = colorLabel(lang, c);
+        if (key) key.textContent = KEY_HINTS_RGB[c];
+      }
+    });
   }
 
   private updateKeyHint(): void {
     const lang = this.settings.lang;
-    if (this.view === 'playing' && !this.rgbButtonsEnabled) {
+    if (this.view === 'playing' && this.buttonMode === 'none') {
       this.keyHintEl.textContent = t(lang, 'keys_memory_hint');
+    } else if (this.view === 'playing' && this.buttonMode === 'dpad') {
+      this.keyHintEl.textContent = t(lang, 'keys_fusion_hint');
     } else if (this.view === 'result') {
       this.keyHintEl.textContent = t(lang, 'press_enter_retry');
-    } else if (this.view === 'menu') {
+    } else if (this.view === 'menu' || this.view === 'fusion-mode') {
       this.keyHintEl.textContent = t(lang, 'footer_tip');
     } else {
       this.keyHintEl.textContent = t(lang, 'keys_rgb_hint');
@@ -538,7 +641,7 @@ class RgbPocketApp {
   }
 
   private applyShellSettings(): void {
-    const { lang, colorblind } = this.settings;
+    const { lang } = this.settings;
     document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';
 
     this.brandTitleEl.textContent = t(lang, 'appTitle');
@@ -548,19 +651,15 @@ class RgbPocketApp {
     this.menuBtn.textContent = t(lang, 'menu');
     this.menuBtn.disabled = this.view === 'menu';
 
-    for (const c of COLORS) {
-      const lbl = this.mountEl.querySelector(`[data-role="lbl-${c}"]`);
-      const sym = this.mountEl.querySelector(`[data-role="sym-${c}"]`);
-      if (lbl) lbl.textContent = colorLabel(lang, c);
-      if (sym) sym.classList.toggle('show-sym', colorblind);
-    }
-
+    this.renderButtonLabels();
     this.updateKeyHint();
   }
 
   private refreshCurrentView(): void {
     if (this.view === 'menu') {
       this.renderMenu();
+    } else if (this.view === 'fusion-mode') {
+      this.renderFusionModeSelect();
     } else if (this.view === 'result' && this.lastResult) {
       this.renderResult(this.lastResult);
     } else if (this.view === 'playing') {
@@ -579,7 +678,7 @@ class RgbPocketApp {
     this.unmountActiveGame();
     this.audio.stopBgm();
     this.view = 'menu';
-    this.setRgbButtonsMode(true);
+    this.setButtonMode('rgb');
     this.menuBtn.disabled = true;
     this.renderMenu();
     this.updateKeyHint();
@@ -590,7 +689,8 @@ class RgbPocketApp {
     const records = loadRecords();
 
     const cardsHtml = GAME_ORDER.map((id) => {
-      const rec = records[id];
+      const rec =
+        id === 'fusion' ? getFusionBestSummary(records) : records[id];
       const rankClass = rec.bestRank === '-' ? 'rank-none' : `rank-${rec.bestRank}`;
       const isMedley = id === 'medley';
       return `
@@ -632,28 +732,96 @@ class RgbPocketApp {
         const gameId = btn.dataset.game as GameId | undefined;
         if (!gameId) return;
         this.audio.unlock();
+        if (gameId === 'fusion') {
+          this.audio.playUiClick();
+          this.showFusionModeSelect();
+          return;
+        }
         this.audio.playCartridgeSwap();
         this.startGame(gameId);
       });
     });
   }
 
-  private startGame(gameId: GameId): void {
+  private showFusionModeSelect(): void {
+    this.unmountActiveGame();
+    this.audio.stopBgm();
+    this.view = 'fusion-mode';
+    this.menuBtn.disabled = false;
+    this.setButtonMode('rgb');
+    this.renderFusionModeSelect();
+  }
+
+  private renderFusionModeSelect(): void {
+    const lang = this.settings.lang;
+    const records = loadRecords();
+    const endRec = records.fusion_endless;
+    const timRec = records.fusion_timed;
+
+    this.screenEl.innerHTML = `
+      <div class="mode-select-view">
+        <div class="mode-header">
+          <div class="mode-icon">${pixelIconSvg('fusion')}</div>
+          <div class="mode-title">${t(lang, 'game_fusion_title')}</div>
+          <div class="mode-sub">${t(lang, 'fusion_select_mode')}</div>
+        </div>
+        <div class="mode-cards">
+          <button type="button" class="mode-card mode-endless" data-mode="endless">
+            <div class="mode-card-top">
+              <span class="mode-card-name">∞ ${t(lang, 'fusion_endless')}</span>
+              <span class="cart-rank ${endRec.bestRank === '-' ? 'rank-none' : `rank-${endRec.bestRank}`}">${endRec.bestRank}</span>
+            </div>
+            <div class="mode-card-desc">${t(lang, 'fusion_endless_desc')}</div>
+            <div class="mode-card-best">${t(lang, 'highScore')} ${endRec.highScore}</div>
+          </button>
+
+          <button type="button" class="mode-card mode-timed" data-mode="timed">
+            <div class="mode-card-top">
+              <span class="mode-card-name">⏱ ${t(lang, 'fusion_timed')}</span>
+              <span class="cart-rank ${timRec.bestRank === '-' ? 'rank-none' : `rank-${timRec.bestRank}`}">${timRec.bestRank}</span>
+            </div>
+            <div class="mode-card-desc">${t(lang, 'fusion_timed_desc')}</div>
+            <div class="mode-card-best">${t(lang, 'highScore')} ${timRec.highScore}</div>
+          </button>
+        </div>
+        <button type="button" class="action-btn mode-back-btn" data-role="mode-back">${t(lang, 'menu')}</button>
+      </div>
+    `;
+
+    this.screenEl.querySelectorAll<HTMLButtonElement>('.mode-card').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.mode as FusionMode;
+        this.audio.unlock();
+        this.audio.playCartridgeSwap();
+        this.startGame('fusion', mode);
+      });
+    });
+
+    this.screenEl.querySelector('[data-role="mode-back"]')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.showMenu();
+    });
+  }
+
+  private startGame(gameId: GameId, fusionMode?: FusionMode): void {
     this.closeSettings();
     this.unmountActiveGame();
     this.view = 'playing';
     this.lastGameId = gameId;
+    if (fusionMode) this.lastFusionMode = fusionMode;
     this.lastResult = null;
     this.menuBtn.disabled = false;
 
     const ctx: GameContext = {
       audio: this.audio,
       getSettings: () => this.settings,
+      fusionMode: gameId === 'fusion' ? (fusionMode ?? this.lastFusionMode) : undefined,
       onFinish: (raw) => {
         this.handleGameFinish(raw);
       },
-      onButtonModeChange: (usesRgb) => {
-        this.setRgbButtonsMode(usesRgb);
+      onButtonModeChange: (mode) => {
+        this.setButtonMode(mode);
       },
     };
 
@@ -664,10 +832,12 @@ class RgbPocketApp {
           ? new DefenseGame(ctx)
           : gameId === 'memory'
             ? new MemoryGame(ctx)
-            : new MedleyGame(ctx);
+            : gameId === 'fusion'
+              ? new FusionGame(ctx)
+              : new MedleyGame(ctx);
 
     this.activeGame = controller;
-    this.setRgbButtonsMode(controller.usesRgbButtons);
+    this.setButtonMode(controller.buttonMode);
     this.audio.startBgm(1);
     controller.mount(this.screenEl);
   }
@@ -677,7 +847,7 @@ class RgbPocketApp {
     this.audio.stopBgm();
     this.audio.playGameOver();
 
-    const { rank, isNewRecord } = saveGameResult(raw.gameId, raw.score, raw.maxCombo);
+    const { rank, isNewRecord } = saveGameResult(raw.recordId, raw.score, raw.maxCombo);
     const result: GameResult = {
       ...raw,
       rank,
@@ -685,7 +855,7 @@ class RgbPocketApp {
     };
     this.lastResult = result;
     this.view = 'result';
-    this.setRgbButtonsMode(true);
+    this.setButtonMode('rgb');
     this.renderResult(result);
     this.updateKeyHint();
   }
@@ -693,11 +863,15 @@ class RgbPocketApp {
   private renderResult(res: GameResult): void {
     const lang = this.settings.lang;
     const records = loadRecords();
-    const best = records[res.gameId].highScore;
+    const best = records[res.recordId].highScore;
+    const modeTag =
+      res.gameId === 'fusion' && res.fusionMode
+        ? ` · ${t(lang, res.fusionMode === 'timed' ? 'fusion_timed' : 'fusion_endless')}`
+        : '';
 
     this.screenEl.innerHTML = `
       <div class="result-view">
-        <div class="result-kicker">${t(lang, gameTitleKey(res.gameId))}</div>
+        <div class="result-kicker">${t(lang, gameTitleKey(res.gameId))}${modeTag}</div>
         <div class="result-title">${t(lang, 'gameOver')}</div>
         <div class="result-rank-wrap">
           <div class="result-rank rank-${res.rank}">${res.rank}</div>
@@ -728,7 +902,7 @@ class RgbPocketApp {
     this.screenEl.querySelector('[data-role="retry-btn"]')?.addEventListener('click', () => {
       this.audio.unlock();
       this.audio.playCartridgeSwap();
-      this.startGame(res.gameId);
+      this.startGame(res.gameId, res.fusionMode);
     });
     this.screenEl.querySelector('[data-role="res-menu-btn"]')?.addEventListener('click', () => {
       this.audio.unlock();

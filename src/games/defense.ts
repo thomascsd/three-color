@@ -46,7 +46,7 @@ interface FloatingText {
 
 export class DefenseGame implements GameController {
   public readonly id = 'defense' as const;
-  public readonly usesRgbButtons = true;
+  public readonly buttonMode = 'rgb' as const;
 
   private ctx: GameContext;
   private root: HTMLElement | null = null;
@@ -340,6 +340,7 @@ export class DefenseGame implements GameController {
     const lang = this.ctx.getSettings().lang;
     this.ctx.onFinish({
       gameId: 'defense',
+      recordId: 'defense',
       score: this.score,
       maxCombo: this.maxCombo,
       detailText: t(lang, 'defense_detail', {

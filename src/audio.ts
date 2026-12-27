@@ -303,4 +303,34 @@ export class RetroAudio {
       this.tone(freq, now + i * 0.11, 0.18, 'triangle', 0.1, freq * 0.9);
     });
   }
+
+  public playMove(): void {
+    const ctx = this.canSfx();
+    if (!ctx) return;
+    this.tone(360, ctx.currentTime, 0.032, 'square', 0.032, 420);
+  }
+
+  public playHardDrop(): void {
+    const ctx = this.canSfx();
+    if (!ctx) return;
+    this.tone(180, ctx.currentTime, 0.09, 'triangle', 0.11, 75);
+  }
+
+  public playFuse(): void {
+    const ctx = this.canSfx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.tone(440, now, 0.065, 'square', 0.065, 587);
+    this.tone(660, now + 0.05, 0.09, 'triangle', 0.075, 880);
+  }
+
+  public playWhiteLaser(chain = 1): void {
+    const ctx = this.canSfx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const shift = Math.pow(1.12, Math.max(0, Math.min(6, chain - 1)));
+    this.tone(523 * shift, now, 0.075, 'square', 0.075, 784 * shift);
+    this.tone(784 * shift, now + 0.065, 0.09, 'square', 0.08, 1046 * shift);
+    this.tone(1046 * shift, now + 0.13, 0.16, 'triangle', 0.095, 1318 * shift);
+  }
 }

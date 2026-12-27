@@ -20,8 +20,18 @@ export const COLOR_SYMBOLS: Record<ColorId, string> = {
   blue: '■',
 };
 
-export type SingleGameId = 'stroop' | 'defense' | 'memory';
+export type SingleGameId = 'stroop' | 'defense' | 'memory' | 'fusion';
 export type GameId = SingleGameId | 'medley';
+export type FusionMode = 'endless' | 'timed';
+export type RecordId =
+  | 'stroop'
+  | 'defense'
+  | 'memory'
+  | 'fusion_endless'
+  | 'fusion_timed'
+  | 'medley';
+
+export type ButtonMode = 'rgb' | 'dpad' | 'none';
 
 export type Rank = 'S' | 'A' | 'B' | 'C' | '-';
 export type Lang = 'zh' | 'en';
@@ -42,10 +52,12 @@ export interface GameRecord {
   plays: number;
 }
 
-export type RecordsMap = Record<GameId, GameRecord>;
+export type RecordsMap = Record<RecordId, GameRecord>;
 
 export interface GameResult {
   gameId: GameId;
+  recordId: RecordId;
+  fusionMode?: FusionMode;
   score: number;
   maxCombo: number;
   rank: Rank;
@@ -64,11 +76,14 @@ export interface MedleyHooks {
 
 export interface GameController {
   readonly id: GameId;
-  readonly usesRgbButtons: boolean;
+  readonly buttonMode: ButtonMode;
   mount(container: HTMLElement): void;
   unmount(): void;
   handleColorPress(color: ColorId): void;
+  handleButtonDown?(slot: 0 | 1 | 2): void;
+  handleButtonUp?(slot: 0 | 1 | 2): void;
   handleKeyDown(e: KeyboardEvent): boolean;
+  handleKeyUp?(e: KeyboardEvent): void;
   onSettingsChange?(settings: Settings): void;
   setPaused?(paused: boolean): void;
 }
@@ -77,6 +92,7 @@ export interface GameContext {
   audio: import('./audio').RetroAudio;
   getSettings: () => Settings;
   onFinish: (result: Omit<GameResult, 'rank' | 'isNewRecord'>) => void;
-  onButtonModeChange?: (usesRgb: boolean) => void;
+  onButtonModeChange?: (mode: ButtonMode) => void;
+  fusionMode?: FusionMode;
   medley?: MedleyHooks;
 }

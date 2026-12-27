@@ -27,6 +27,8 @@ export type I18nKey =
   | 'game_defense_tag'
   | 'game_memory_title'
   | 'game_memory_tag'
+  | 'game_fusion_title'
+  | 'game_fusion_tag'
   | 'game_medley_title'
   | 'game_medley_tag'
   | 'stroop_rule_ink'
@@ -75,7 +77,25 @@ export type I18nKey =
   | 'fullscreenUnavailable'
   | 'on'
   | 'off'
-  | 'settingsHint';
+  | 'settingsHint'
+  | 'fusion_select_mode'
+  | 'fusion_endless'
+  | 'fusion_endless_desc'
+  | 'fusion_timed'
+  | 'fusion_timed_desc'
+  | 'fusion_next'
+  | 'fusion_lines'
+  | 'fusion_level'
+  | 'fusion_level_up'
+  | 'fusion_chain'
+  | 'fusion_wipe'
+  | 'fusion_topout_pen'
+  | 'fusion_goal'
+  | 'fusion_detail'
+  | 'keys_fusion_hint'
+  | 'dpad_left'
+  | 'dpad_down'
+  | 'dpad_right';
 
 const ZH: Record<I18nKey, string> = {
   appTitle: 'RGB POCKET',
@@ -104,6 +124,8 @@ const ZH: Record<I18nKey, string> = {
   game_defense_tag: '三軌節奏判定攔截',
   game_memory_title: 'RGB 記憶燈陣',
   game_memory_tag: '3×3 位置與顏色記憶',
+  game_fusion_title: 'RGB 融合方塊',
+  game_fusion_tag: '集滿 3 顆白塊即消除',
   game_medley_title: '★ RGB MIX',
   game_medley_tag: '三合一快閃混合連戰',
   stroop_rule_ink: '選「字體顏色」',
@@ -153,6 +175,24 @@ const ZH: Record<I18nKey, string> = {
   on: '開',
   off: '關',
   settingsHint: 'M 靜音 · -/+ 音量 · F 全螢幕 · Esc 關閉',
+  fusion_select_mode: '選擇模式',
+  fusion_endless: '無盡模式',
+  fusion_endless_desc: '封頂結束 · 每次消除升級加速',
+  fusion_timed: '90 秒衝分',
+  fusion_timed_desc: '限時衝分 · 觸頂扣300清頂部',
+  fusion_next: '下2顆',
+  fusion_lines: '消除',
+  fusion_level: '等級',
+  fusion_level_up: 'LEVEL UP!',
+  fusion_chain: 'CHAIN x{n}!',
+  fusion_wipe: '白塊 x{n} 消除!',
+  fusion_topout_pen: '觸頂 -300',
+  fusion_goal: '三白消除 {n} 次',
+  fusion_detail: '消除 {lines} 次 · 最高連鎖 x{chain}',
+  keys_fusion_hint: 'A/D 或 ←/→ 移動 · S/↓ 加速 · Space/↑ 瞬落',
+  dpad_left: '左',
+  dpad_down: '加速',
+  dpad_right: '右',
 };
 
 const EN: Record<I18nKey, string> = {
@@ -182,6 +222,8 @@ const EN: Record<I18nKey, string> = {
   game_defense_tag: '3-Lane Rhythm Intercept',
   game_memory_title: 'MEMORY MATRIX',
   game_memory_tag: '3x3 Position & Color',
+  game_fusion_title: 'RGB FUSION',
+  game_fusion_tag: 'Match 3 White Blocks',
   game_medley_title: '★ RGB MIX',
   game_medley_tag: 'Fast-Swap Medley Rush',
   stroop_rule_ink: 'PICK INK COLOR',
@@ -231,6 +273,24 @@ const EN: Record<I18nKey, string> = {
   on: 'ON',
   off: 'OFF',
   settingsHint: 'M Mute · -/+ Vol · F Fullscreen · Esc Close',
+  fusion_select_mode: 'SELECT MODE',
+  fusion_endless: 'ENDLESS',
+  fusion_endless_desc: 'Top-out ends · Speed rises',
+  fusion_timed: '90s RUSH',
+  fusion_timed_desc: '90s rush · Top-out -300 & clear',
+  fusion_next: 'NEXT',
+  fusion_lines: 'CLEARS',
+  fusion_level: 'LV',
+  fusion_level_up: 'LEVEL UP!',
+  fusion_chain: 'CHAIN x{n}!',
+  fusion_wipe: 'WHITE x{n}!',
+  fusion_topout_pen: 'TOP -300',
+  fusion_goal: 'CLEAR {n} MATCH',
+  fusion_detail: '{lines} CLEARS · CHAIN x{chain}',
+  keys_fusion_hint: 'A/D or ←/→ Move · S/↓ Drop · Space/↑ Slam',
+  dpad_left: 'LEFT',
+  dpad_down: 'DROP',
+  dpad_right: 'RIGHT',
 };
 
 const DICTS: Record<Lang, Record<I18nKey, string>> = { zh: ZH, en: EN };
@@ -259,6 +319,7 @@ export function gameTitleKey(gameId: GameId): I18nKey {
   if (gameId === 'stroop') return 'game_stroop_title';
   if (gameId === 'defense') return 'game_defense_title';
   if (gameId === 'memory') return 'game_memory_title';
+  if (gameId === 'fusion') return 'game_fusion_title';
   return 'game_medley_title';
 }
 
@@ -266,5 +327,6 @@ export function gameTagKey(gameId: GameId): I18nKey {
   if (gameId === 'stroop') return 'game_stroop_tag';
   if (gameId === 'defense') return 'game_defense_tag';
   if (gameId === 'memory') return 'game_memory_tag';
+  if (gameId === 'fusion') return 'game_fusion_tag';
   return 'game_medley_tag';
 }

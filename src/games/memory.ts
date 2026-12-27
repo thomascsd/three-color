@@ -39,7 +39,7 @@ function cellColor(index: number): ColorId {
 
 export class MemoryGame implements GameController {
   public readonly id = 'memory' as const;
-  public readonly usesRgbButtons = false;
+  public readonly buttonMode = 'none' as const;
 
   private ctx: GameContext;
   private root: HTMLElement | null = null;
@@ -353,6 +353,7 @@ export class MemoryGame implements GameController {
     const lang = this.ctx.getSettings().lang;
     this.ctx.onFinish({
       gameId: 'memory',
+      recordId: 'memory',
       score: this.score,
       maxCombo: this.maxCombo,
       detailText: t(lang, 'memory_detail', { rounds: this.roundsCleared }),
