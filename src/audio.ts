@@ -24,8 +24,11 @@ const BASS_PATTERN = [
 ];
 
 export class RetroAudio {
+  private static readonly MASTER_BOOST = 3.0; // +200% volume boost (3x gain)
+
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private sfxEnabled = true;
   private bgmEnabled = true;
   private volume = 80;
@@ -54,6 +57,10 @@ export class RetroAudio {
   public destroy(): void {
     this.stopBgm();
     document.removeEventListener('visibilitychange', this.boundVisibility);
+    if (this.compressor) {
+      this.compressor.disconnect();
+      this.compressor = null;
+    }
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
@@ -84,7 +91,7 @@ export class RetroAudio {
 
   private applyMasterGain(): void {
     if (!this.ctx || !this.masterGain) return;
-    const effective = this.muted ? 0 : this.volume / 100;
+    const effective = this.muted ? 0 : (this.volume / 100) * RetroAudio.MASTER_BOOST;
     this.masterGain.gain.setValueAtTime(effective, this.ctx.currentTime);
   }
 
@@ -161,7 +168,19 @@ export class RetroAudio {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.connect(this.ctx.destination);
+      if (typeof this.ctx.createDynamicsCompressor === 'function') {
+        const comp = this.ctx.createDynamicsCompressor();
+        comp.threshold.setValueAtTime(-6, this.ctx.currentTime);
+        comp.knee.setValueAtTime(12, this.ctx.currentTime);
+        comp.ratio.setValueAtTime(8, this.ctx.currentTime);
+        comp.attack.setValueAtTime(0.003, this.ctx.currentTime);
+        comp.release.setValueAtTime(0.12, this.ctx.currentTime);
+        this.masterGain.connect(comp);
+        comp.connect(this.ctx.destination);
+        this.compressor = comp;
+      } else {
+        this.masterGain.connect(this.ctx.destination);
+      }
       this.applyMasterGain();
     }
     return this.ctx;
@@ -307,7 +326,7 @@ export class RetroAudio {
   public playMove(): void {
     const ctx = this.canSfx();
     if (!ctx) return;
-    this.tone(360, ctx.currentTime, 0.032, 'square', 0.032, 420);
+    this.tone(360, ctx.currentTime, 0.032, 'square', 0.045, 420);
   }
 
   public playHardDrop(): void {
