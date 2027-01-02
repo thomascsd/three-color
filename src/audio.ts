@@ -22,6 +22,10 @@ export class RetroAudio {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
+  private echoDelay: DelayNode | null = null;
+  private echoFilter: BiquadFilterNode | null = null;
+  private echoGain: GainNode | null = null;
+  private echoFeedback: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
@@ -29,6 +33,7 @@ export class RetroAudio {
   private sfxEnabled = true;
   private bgmEnabled = true;
   private drumsEnabled = true;
+  private echoEnabled = true;
   private volume = 80;
   private muted = false;
 
@@ -53,12 +58,14 @@ export class RetroAudio {
     volume = 80,
     muted = false,
     drums = true,
+    echo = true,
   ) {
     this.sfxEnabled = sfx;
     this.bgmEnabled = bgm;
     this.volume = Math.max(0, Math.min(100, volume));
     this.muted = muted;
     this.drumsEnabled = drums;
+    this.echoEnabled = echo;
 
     // 監聽瀏覽器分頁可見狀態：切到背景時暫停 BGM 排程，切回前景時自動恢復
     this.boundVisibility = () => {
@@ -75,6 +82,22 @@ export class RetroAudio {
   public destroy(): void {
     this.stopBgm();
     document.removeEventListener('visibilitychange', this.boundVisibility);
+    if (this.echoDelay) {
+      this.echoDelay.disconnect();
+      this.echoDelay = null;
+    }
+    if (this.echoFilter) {
+      this.echoFilter.disconnect();
+      this.echoFilter = null;
+    }
+    if (this.echoGain) {
+      this.echoGain.disconnect();
+      this.echoGain = null;
+    }
+    if (this.echoFeedback) {
+      this.echoFeedback.disconnect();
+      this.echoFeedback = null;
+    }
     if (this.bgmGain) {
       this.bgmGain.disconnect();
       this.bgmGain = null;
@@ -133,6 +156,39 @@ export class RetroAudio {
     this.drumsEnabled = enabled;
   }
 
+  /** 開關 BGM 回音（Echo）效果 */
+  public setEcho(enabled: boolean): void {
+    this.echoEnabled = enabled;
+    this.applyEchoSettings();
+  }
+
+  /** 依目前曲目與開關狀態平滑更新 Echo 濕聲比例與回饋量（回饋嚴格低於 1 以防發散） */
+  private applyEchoSettings(): void {
+    if (!this.ctx || !this.echoGain || !this.echoFeedback) return;
+    const now = this.ctx.currentTime;
+    if (!this.echoEnabled) {
+      this.echoGain.gain.setTargetAtTime(0, now, 0.03);
+      this.echoFeedback.gain.setTargetAtTime(0, now, 0.03);
+      return;
+    }
+    const isMemory = this.currentTrackId === 'memory';
+    const wetGain = isMemory ? 0.48 : 0.4;
+    const feedback = isMemory ? 0.36 : 0.3;
+    this.echoGain.gain.setTargetAtTime(wetGain, now, 0.03);
+    this.echoFeedback.gain.setTargetAtTime(feedback, now, 0.03);
+  }
+
+  /** 依目前曲目 BPM 與播放速度同步 Echo 延遲時間（附點八分音符） */
+  private syncEchoDelayTime(): void {
+    if (!this.ctx || !this.echoDelay) return;
+    const track = BGM_TRACKS[this.currentTrackId];
+    const delaySec = Math.max(
+      0.16,
+      Math.min(0.55, (60 / track.bpm / this.bgmTempoScale) * 0.75),
+    );
+    this.echoDelay.delayTime.setTargetAtTime(delaySec, this.ctx.currentTime, 0.05);
+  }
+
   /** 設定主音量（0～100） */
   public setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(100, volume));
@@ -184,6 +240,7 @@ export class RetroAudio {
   /** 動態調整 BGM 播放速度倍率（限制在 0.75x～1.6x） */
   public setTempo(scale: number): void {
     this.bgmTempoScale = Math.max(0.75, Math.min(1.6, scale));
+    this.syncEchoDelayTime();
   }
 
   /** 切換並開始播放指定的 BGM 曲目 */
@@ -193,6 +250,8 @@ export class RetroAudio {
     this.bgmWanted = true;
     this.bgmStep = 0;
     this.clearBgmTimer();
+    this.syncEchoDelayTime();
+    this.applyEchoSettings();
     if (this.bgmEnabled && !document.hidden && this.ctx?.state === 'running') {
       this.scheduleBgmTick();
     }
@@ -245,10 +304,28 @@ export class RetroAudio {
     const drumChar = track.drums[step] ?? '.';
 
     if (leadFreq > 0) {
-      this.toneTo(dest, leadFreq, now, durSec * 0.74, track.leadWave, track.leadVol);
+      this.toneTo(
+        dest,
+        leadFreq,
+        now,
+        durSec * 0.74,
+        track.leadWave,
+        track.leadVol,
+        undefined,
+        this.echoDelay,
+      );
     }
     if (arpFreq > 0) {
-      this.toneTo(dest, arpFreq, now, durSec * 0.56, track.arpWave, track.arpVol);
+      this.toneTo(
+        dest,
+        arpFreq,
+        now,
+        durSec * 0.56,
+        track.arpWave,
+        track.arpVol,
+        undefined,
+        this.echoDelay,
+      );
     }
     if (bassFreq > 0) {
       this.toneTo(dest, bassFreq, now, durSec * 0.86, track.bassWave, track.bassVol);
@@ -343,6 +420,20 @@ export class RetroAudio {
       this.bgmGain = this.ctx.createGain();
       this.bgmGain.connect(this.masterGain);
 
+      // 建立 BGM 專用 Echo 延遲回饋迴路（echoDelay → lowpass → echoGain → bgmGain，並回送回饋）
+      this.echoDelay = this.ctx.createDelay(1.0);
+      this.echoFilter = this.ctx.createBiquadFilter();
+      this.echoFilter.type = 'lowpass';
+      this.echoFilter.frequency.setValueAtTime(2800, this.ctx.currentTime);
+      this.echoGain = this.ctx.createGain();
+      this.echoFeedback = this.ctx.createGain();
+
+      this.echoDelay.connect(this.echoFilter);
+      this.echoFilter.connect(this.echoGain);
+      this.echoGain.connect(this.bgmGain);
+      this.echoFilter.connect(this.echoFeedback);
+      this.echoFeedback.connect(this.echoDelay);
+
       // 串接動態壓縮器以防止多聲部疊加或增益放大時產生破音
       if (typeof this.ctx.createDynamicsCompressor === 'function') {
         const comp = this.ctx.createDynamicsCompressor();
@@ -369,11 +460,13 @@ export class RetroAudio {
 
       this.applyMasterGain();
       this.applyBgmDuck();
+      this.syncEchoDelayTime();
+      this.applyEchoSettings();
     }
     return this.ctx;
   }
 
-  /** 產生單一合成音符並輸出至指定節點（支援起始/結束頻率滑音與包絡線衰減） */
+  /** 產生單一合成音符並輸出至指定節點（支援起始/結束頻率滑音、包絡線衰減與額外分流如 Echo） */
   private toneTo(
     dest: AudioNode,
     freq: number,
@@ -382,6 +475,7 @@ export class RetroAudio {
     type: OscillatorType,
     volume: number,
     endFreq?: number,
+    extraDest?: AudioNode | null,
   ): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -398,6 +492,9 @@ export class RetroAudio {
 
     osc.connect(gain);
     gain.connect(dest);
+    if (extraDest) {
+      gain.connect(extraDest);
+    }
     osc.start(startTime);
     osc.stop(startTime + duration + 0.01);
   }

@@ -141,6 +141,7 @@ class RgbPocketApp {
       this.settings.volume,
       this.settings.muted,
       this.settings.drums,
+      this.settings.echo,
     );
 
     this.buildShell();
@@ -295,7 +296,7 @@ class RgbPocketApp {
 
   private renderSettingsMenu(): void {
     if (!this.settingsOpen) return;
-    const { lang, sfx, bgm, drums, colorblind, volume, muted } = this.settings;
+    const { lang, sfx, bgm, drums, echo, colorblind, volume, muted } = this.settings;
     const effectiveMuted = muted || volume === 0;
     const litCount = muted ? 0 : Math.ceil(volume / 20);
     const fsSupported = Boolean(document.fullscreenEnabled);
@@ -330,7 +331,7 @@ class RgbPocketApp {
             </div>
           </div>
 
-          <div class="setting-row setting-row-trio">
+          <div class="setting-row setting-row-quad">
             <div class="setting-pair-item">
               <span class="setting-lbl">${t(lang, 'sfxLabel')}</span>
               <button type="button" class="st-btn st-toggle ${sfx ? 'is-active' : ''}" data-role="st-sfx">${t(lang, sfx ? 'on' : 'off')}</button>
@@ -342,6 +343,10 @@ class RgbPocketApp {
             <div class="setting-pair-item">
               <span class="setting-lbl">${t(lang, 'drumsLabel')}</span>
               <button type="button" class="st-btn st-toggle ${drums ? 'is-active' : ''}" data-role="st-drums">${t(lang, drums ? 'on' : 'off')}</button>
+            </div>
+            <div class="setting-pair-item">
+              <span class="setting-lbl">${t(lang, 'echoLabel')}</span>
+              <button type="button" class="st-btn st-toggle ${echo ? 'is-active' : ''}" data-role="st-echo">${t(lang, echo ? 'on' : 'off')}</button>
             </div>
           </div>
 
@@ -412,6 +417,14 @@ class RgbPocketApp {
       this.audio.unlock();
       this.settings.drums = !this.settings.drums;
       this.audio.setDrums(this.settings.drums);
+      saveSettings(this.settings);
+      this.audio.playUiClick();
+      this.renderSettingsMenu();
+    });
+    this.settingsOverlayEl.querySelector('[data-role="st-echo"]')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.settings.echo = !this.settings.echo;
+      this.audio.setEcho(this.settings.echo);
       saveSettings(this.settings);
       this.audio.playUiClick();
       this.renderSettingsMenu();

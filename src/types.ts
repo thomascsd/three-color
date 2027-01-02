@@ -42,6 +42,7 @@ export interface Settings {
   sfx: boolean;
   bgm: boolean;
   drums: boolean;
+  echo: boolean;
   colorblind: boolean;
   volume: number;
   muted: boolean;
